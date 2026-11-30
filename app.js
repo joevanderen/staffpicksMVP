@@ -136,9 +136,16 @@
       async signPhotos(paths) {
         const out = {};
         const r = await sreq("/object/sign/faces", { method: "POST", body: JSON.stringify({ expiresIn: 21600, paths }) });
-        for (const x of r || []) if (x.signedURL && !x.error) out[x.path] = sbase + x.signedURL;
+        const origin = cfg.SUPABASE_URL.replace(/\/$/, "");
+        for (const x of r || []) {
+          if (!x.signedURL || x.error) { photoDiag.note = String(x.error || "no link for " + x.path).slice(0, 120); continue; }
+          const u = String(x.signedURL);   // be forgiving about how the link comes back
+          out[x.path] = /^https?:/.test(u) ? u : u.startsWith("/storage/v1") ? origin + u : sbase + (u.startsWith("/") ? u : "/" + u);
+        }
         return out;
       },
+      // Backup route when a signed link doesn't work: download the picture as the logged-in person.
+      async photoBlob(path) { return (await authed(sbase, "/object/authenticated/faces/" + path, {})).blob(); },
       uploadPhoto: (path, blob) => sreq("/object/faces/" + path, { method: "POST", headers: { "Content-Type": "image/jpeg", "x-upsert": "false" }, body: blob }),
       deletePhotos: (paths) => sreq("/object/faces", { method: "DELETE", body: JSON.stringify({ prefixes: paths }) }),
       setPhoto: (kind, version) => rpc_("set_my_photo", { p_kind: kind, p_version: version }),
@@ -854,11 +861,22 @@
   let photoUrl = {};   // storage path -> short-lived link
   const photoPath = (prof, kind) => (prof && prof.photos && prof.photos[kind] ? prof.id + "/" + kind + "-" + prof.photos[kind] + ".jpg" : null);
   const photoSrc = (prof, kind) => { if (!prof || prof.blocked) return null; const pth = photoPath(prof, kind); return (pth && photoUrl[pth]) || null; };
+  const photoDiag = { error: "", note: "", missing: false };   // what went wrong loading photos, shown on the My photos page
+  const shortErr = (ex) => String((ex && ex.message) || ex || "").replace(/\s+/g, " ").slice(0, 160);
+  async function fetchPhotoBlob(pth) {
+    try { photoUrl[pth] = URL.createObjectURL(await store.photoBlob(pth)); return photoUrl[pth]; }
+    catch (ex) { photoDiag.error = photoDiag.error || shortErr(ex); console.warn("photo", pth, shortErr(ex)); return null; }
+  }
   async function signPaths(paths) {
     const need = [...new Set(paths.filter((x) => x && !photoUrl[x]))];
     for (let i = 0; i < need.length; i += 100) {
-      try { Object.assign(photoUrl, await store.signPhotos(need.slice(i, i + 100))); } catch { /* avatars just fall back to initials */ }
+      try { Object.assign(photoUrl, await store.signPhotos(need.slice(i, i + 100))); }
+      catch (ex) { photoDiag.error = shortErr(ex); console.warn("photo links", shortErr(ex)); }
     }
+    // Anything without a working link: fetch the picture itself, a few at a time.
+    const still = need.filter((x) => !photoUrl[x]);
+    for (let i = 0; i < still.length; i += 6) await Promise.all(still.slice(i, i + 6).map(fetchPhotoBlob));
+    photoDiag.missing = still.some((x) => !photoUrl[x]);
   }
   async function loadPhotos() {
     if (!(REMOTE && me)) return;
@@ -878,10 +896,21 @@
       a.style.fontSize = Math.round(size * 0.5) + "px";
       a.textContent = prof ? ((prof.display_name || prof.username || "?").trim().charAt(0).toUpperCase() || "?") : "?";
     };
-    const src = prof && (photoSrc(prof, kind || "main") || (kind && kind !== "main" ? photoSrc(prof, "main") : null));
+    let pth = photoPath(prof, kind || "main");
+    if (!(pth && photoUrl[pth]) && kind && kind !== "main") pth = photoPath(prof, "main");
+    const src = prof && !prof.blocked && pth && photoUrl[pth];
     if (src) {
       const img = el("img", { src, alt: "", draggable: "false" });
-      img.addEventListener("error", initial);
+      let retried = false;
+      img.addEventListener("error", async () => {
+        if (!retried && REMOTE) {
+          retried = true;
+          if (/^blob:/.test(img.src)) delete photoUrl[pth]; else photoUrl[pth] = "";
+          const again = await fetchPhotoBlob(pth);
+          if (again) { img.src = again; return; }
+        }
+        initial();
+      });
       a.append(img);
     } else initial();
     return a;
@@ -1488,6 +1517,8 @@
   function renderPhotos() {
     const m = main(); m.textContent = "";
     const msg = el("p", { class: "hint", role: "status" });
+    if (photoDiag.error && photoDiag.missing) msg.textContent = "Heads up: some photos couldn't be loaded (" + photoDiag.error + "). Tell Joe.";
+    else if (photoDiag.error && isAdmin()) msg.textContent = "Admin note: Supabase's photo links failed (" + photoDiag.error + "), so pictures are loading by the backup route.";
     const slots = {};
     const touch = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches);
 
