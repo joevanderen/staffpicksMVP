@@ -151,6 +151,13 @@
       setPhoto: (kind, version) => rpc_("set_my_photo", { p_kind: kind, p_version: version }),
       clearPhotos: () => rpc_("clear_my_photos"),
       adminClearPhotos: (id) => rpc_("admin_clear_photos", { p_user: id }),
+      getReminders: () => req("/reminder_prefs?select=pref,hour,tz&limit=1").then((r) => (r && r[0]) || null),
+      setReminders: (pref, hour, tz) => rpc_("set_reminders", { p_pref: pref, p_hour: hour, p_tz: tz }),
+      // asks the email function to send this member one email right now
+      async sendTestReminder() {
+        const r = await authed(cfg.SUPABASE_URL.replace(/\/$/, "") + "/functions/v1", "/send-reminders", { method: "POST", body: JSON.stringify({ test: true }) });
+        return r.json();
+      },
       getProfile: (id) => req("/profiles?select=*&id=eq." + encodeURIComponent(id)).then((r) => (r && r[0]) || null),
       listInvites: (id) => req("/invites?select=*&created_by=eq." + encodeURIComponent(id) + "&order=created_at.desc"),
       setHidden: (postId, hidden) => req("/posts?id=eq." + encodeURIComponent(postId), { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ hidden }) }),
@@ -1649,6 +1656,64 @@
   }
 
   // ----- invite links -----
+  // ----- email reminders: Never / every day / once a week -----
+  const hourLabel = (h) => (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " AM" : " PM");
+  async function renderReminders() {
+    const m = main(); m.textContent = "";
+    const body = el("div", {});
+    m.append(panel("Email reminders", body));
+    body.append(el("p", { class: "hint", text: "Loading..." }));
+    let cur = null;
+    try { cur = await store.getReminders(); }
+    catch { body.textContent = ""; body.append(el("p", { class: "err", text: "Email reminders aren't switched on yet." })); return; }
+    const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Argentina/Buenos_Aires"; } catch { return "America/Argentina/Buenos_Aires"; } })();
+    let pref = cur ? cur.pref : "never";
+    let hour = cur ? cur.hour : 8;
+    body.textContent = "";
+    body.append(
+      el("p", { text: "Get one friendly email with the day's question, a couple of answers you missed, and what's up for a vote. Never more than you ask for." }),
+      el("p", { class: "hint", style: "margin-bottom:10px", text: "You won't get anything unless you pick it here. Every email has a one-click unsubscribe." }));
+    const choices = [["never", "Never"], ["daily", "Every day"], ["weekly", "Once a week (Fridays)"]];
+    const btns = choices.map(([val, label]) => el("button", { class: "rbtn", type: "button", "aria-pressed": "false", text: label, onclick: () => { pref = val; paint(); } }));
+    const sel = el("select", { "aria-label": "What time", onchange: () => { hour = parseInt(sel.value, 10); } });
+    for (let h = 0; h < 24; h++) sel.append(el("option", { value: String(h), text: hourLabel(h) }));
+    const whenRow = el("div", { class: "row", style: "margin-top:10px" }, el("span", { text: "Send it around " }), sel, el("span", { class: "hint", text: " your time (" + tz.replace(/_/g, " ") + ")" }));
+    const msg = el("p", { class: "hint", role: "status" });
+    const save = el("button", { class: "btn", type: "button", text: "Save" });
+    const test = el("button", { class: "btn", type: "button", text: "Send me one now" });
+    function paint() {
+      btns.forEach((b, i) => b.setAttribute("aria-pressed", String(pref === choices[i][0])));
+      whenRow.hidden = pref === "never";
+      sel.value = String(hour);
+    }
+    save.addEventListener("click", async () => {
+      save.disabled = true; msg.className = "hint"; msg.textContent = "Saving...";
+      try {
+        await store.setReminders(pref, hour, tz);
+        msg.textContent = pref === "never" ? "Saved. No emails." : "Saved. " + (pref === "daily" ? "Every day" : "Fridays") + " around " + hourLabel(hour) + ".";
+      } catch (ex) {
+        if (ex && ex.sessionEnded) return;
+        msg.className = "err"; msg.textContent = "Couldn't save that. Try again in a moment.";
+      }
+      save.disabled = false;
+    });
+    test.addEventListener("click", async () => {
+      test.disabled = true; msg.className = "hint"; msg.textContent = "Sending...";
+      try {
+        await store.sendTestReminder();
+        msg.textContent = "Sent. Check your inbox (and spam).";
+      } catch (ex) {
+        if (ex && ex.sessionEnded) return;
+        let t = ""; try { t = JSON.parse(ex.message).error || ""; } catch { /* not JSON */ }
+        msg.className = "err";
+        msg.textContent = t || "Couldn't send one. Reminder emails may not be switched on yet.";
+      }
+      test.disabled = false;
+    });
+    body.append(el("div", { class: "reactions" }, ...btns), whenRow, el("div", { class: "row", style: "margin-top:12px" }, save, test), msg);
+    paint();
+  }
+
   async function renderInvites() {
     const m = main(); m.textContent = "";
     const body = el("div", {});
@@ -1747,6 +1812,7 @@
     if (h === "comments") return { view: "comments" };
     if (h === "questions") return { view: "questions" };
     if (h === "photos") return { view: "photos" };
+    if (h === "reminders") return { view: "reminders" };
     if (h === "design") return { view: "design" };
     if (h.startsWith("u=")) return { view: "profile", username: decodeURIComponent(h.slice(2)).toLowerCase() };
     return { view: "day", day: todayKey() };
@@ -1780,6 +1846,7 @@
         item("comments", "Comments", { active: route.view === "comments", unread: unseenCount() > 0, badge: unseenCount() || 0 }),
         item("questions", "Questions", { active: route.view === "questions", unread: questionsBadge() > 0, badge: questionsBadge() || 0 }),
         item("design", "Design my card", { active: route.view === "design" }),
+        item("reminders", "Email reminders", { active: route.view === "reminders" }),
         item("photos", "My photos", { active: route.view === "photos", unread: !!(me.photos && !me.photos.main) }),
         item("u=" + me.username, "My profile", { active: route.view === "profile" && route.username === me.username }),
         item("invites", "Invite a friend", { active: route.view === "invites" }));
@@ -1867,6 +1934,7 @@
     else if (route.view === "comments" && me) renderComments();
     else if (route.view === "questions" && me) { renderQuestions(); refreshQuestions(); }
     else if (route.view === "photos" && me) renderPhotos();
+    else if (route.view === "reminders" && me) renderReminders();
     else if (route.view === "design" && me) renderDesigner();
     else renderDay(route.view === "day" ? route.day : todayKey());
     window.scrollTo({ top: 0 });
