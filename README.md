@@ -101,3 +101,28 @@ What changed:
 - **Timed-out logins**: the site now refreshes an expired login quietly and retries. If the login is really over (or you logged out in another tab), it shows the login screen with a note instead of failing with a database error. Whatever you were typing in the answer box is saved on the device and comes back after you log in.
 - **First screen**: today's question appears on its own after a ~1 second shuffle (tap it to skip). Set `REVEAL: "instant"` in `config.js` to skip the shuffle entirely.
 - **YouTube "Play here"**: the player now tells YouTube which site it is on, and if the video's owner has turned embedding off it says so and links to YouTube instead of showing a dead box.
+
+## Update 8: reminder emails
+
+People choose **Never / Every day / Once a week (Fridays)** on the new *Email reminders* page. Nobody gets email unless they pick it.
+Each email has today's question, one or two answers from days the reader missed (no date, no question, so the days stay a mystery), the questions up for this week's vote, new comments on their answers, and a photo nudge if they have none.
+
+Setup (once):
+1. Run `supabase-update-8.sql` in the Supabase SQL Editor.
+2. Supabase > Edge Functions > create a function named `send-reminders` and paste in `supabase/functions/send-reminders/index.ts`. Turn **off** "Verify JWT" for it (the function checks logins itself).
+3. Supabase > Edge Functions > Secrets, add: `RESEND_API_KEY`, `MAIL_FROM` (for example `The Algorhythm <hello@thealgorhythm.org>`), `CRON_SECRET` (any long random string).
+4. Run the schedule SQL below once (replace `YOUR_CRON_SECRET`). It calls the function every hour at 7 minutes past; the function only emails people whose chosen hour it is.
+
+```sql
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+select cron.schedule('algorhythm-reminders', '7 * * * *', $$
+  select net.http_post(
+    url := 'https://dzittshmfsrbopblfftc.supabase.co/functions/v1/send-reminders',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'YOUR_CRON_SECRET'),
+    body := '{}'::jsonb);
+$$);
+```
+5. On the Email reminders page, pick a schedule and press **Send me one now** to check it works.
+
+To stop all reminder emails: `select cron.unschedule('algorhythm-reminders');`
