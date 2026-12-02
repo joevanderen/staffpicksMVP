@@ -120,9 +120,34 @@ select cron.schedule('algorhythm-reminders', '7 * * * *', $$
   select net.http_post(
     url := 'https://dzittshmfsrbopblfftc.supabase.co/functions/v1/send-reminders',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'YOUR_CRON_SECRET'),
-    body := '{}'::jsonb);
+    body := '{}'::jsonb,
+    timeout_milliseconds := 60000);   -- the default wait is a couple of seconds, too short once several emails go out
 $$);
 ```
 5. On the Email reminders page, pick a schedule and press **Send me one now** to check it works.
 
 To stop all reminder emails: `select cron.unschedule('algorhythm-reminders');`
+
+## Update 9: one-time announcement email
+
+For telling everyone about new features (and nudging people to invite friends). The words live at the top of `supabase/functions/send-reminders/index.ts` in the `ANNOUNCE` block: the note from Joe, the "What's new" list and the invite paragraph. Each person's copy also shows a few answers they missed (no dates or questions), the week's answer count, today's question, and any new comments on their answers.
+
+Setup (once): run `supabase-update-9.sql`, paste the updated function into Supabase and Deploy. Then, in the SQL Editor (use your `CRON_SECRET`; read the answer in `net._http_response` a few seconds later):
+
+```sql
+-- 1. PREVIEW: sends nothing, lists who would get it
+select net.http_post(
+  url := 'https://dzittshmfsrbopblfftc.supabase.co/functions/v1/send-reminders',
+  headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'YOUR_CRON_SECRET'),
+  body := '{"announce": true}'::jsonb, timeout_milliseconds := 60000);
+
+-- 2. TEST: send it to just one person (change the username); not logged, can be repeated
+--    body := '{"announce": true, "send": true, "only": "yourusername"}'
+
+-- 3. SEND to everyone (each person at most once per tag)
+--    body := '{"announce": true, "send": true}'
+
+select id, status_code, content::text from net._http_response order by created desc limit 3;
+```
+
+Running step 3 twice is safe: people already logged in `announcements_sent` are skipped, and anyone whose send failed is retried. For a different announcement later, change the words and the `tag` in `ANNOUNCE`.

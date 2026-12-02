@@ -6,10 +6,14 @@
 // It also answers two small requests from the site:
 //   POST  (logged-in member, {test:true})  -> sends that member one email right now
 //   GET   ?unsub=<token>                   -> the one-click unsubscribe link in every email
+// And one thing only the site owner can ask for (needs the CRON_SECRET):
+//   POST  {announce:true}                  -> a PREVIEW of who would get the one-time announcement (sends nothing)
+//   POST  {announce:true, send:true}       -> sends it, once per person (logged in the announcements_sent table)
+//   POST  {announce:true, send:true, only:"username"} -> sends it to just that one person (a test; not logged)
 //
 // Secrets it needs (Supabase > Edge Functions > Secrets):
 //   RESEND_API_KEY, MAIL_FROM (e.g. The Algorhythm <hello@thealgorhythm.org>), CRON_SECRET (any long random string),
-//   SITE_URL (optional, defaults to https://thealgorhythm.org).  SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided.
+//   SITE_URL (optional, defaults to https://thealgorhythm.org), REPLY_TO (optional: where replies go).  SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided.
 
 const env = (k, d = "") => Deno.env.get(k) || d;
 const SB = env("SUPABASE_URL").replace(/\/$/, "");
@@ -22,6 +26,26 @@ const DAY_START_UTC_HOUR = 9;          // a day starts at 6 AM Buenos Aires = 09
 const WEEKLY_DAY = "Fri";              // weekly emails go out on Fridays so there is still time to vote
 const SITE_NAME = "The Algorhythm";
 const FALLBACK_TZ = "America/Argentina/Buenos_Aires";
+const REPLY_TO = env("REPLY_TO");      // optional: replies to the emails go here (for example your own address)
+
+// ---------- the one-time announcement: edit the words here, then deploy ----------
+const ANNOUNCE = {
+  tag: "announce-2026-12",             // each person gets each tag once. Use a new tag for a different announcement.
+  subject: "New on The Algorhythm: reminders, editing, and room for your friends",
+  note: [
+    "One quick note from me, and then I'll leave your inbox alone.",
+    "Thanks to everyone who's been answering. I've been fixing and adding things based on what you told me, and I wanted you to see what's changed. Your friends have posted some good stuff lately too, so there's a taste of it below."
+  ],
+  news: [
+    ["Email reminders (optional)", "Get one email a day, or one a week, at the hour you pick. It shows the question and a couple of answers you missed. It's off unless you turn it on."],
+    ["Fix your answer", "Typed it too fast? You can edit your answer any time on the day you posted it."],
+    ["A clearer start", "The first screen puts today's question front and center, and the reveal is quicker."],
+    ["Videos play in place", "YouTube links play right inside the answer when the owner allows it, and link out when they don't."],
+    ["Safer logins", "If your login times out, the site tells you, and whatever you were typing is saved."],
+    ["The weekly vote", "Every week you vote on the questions up next. The winner becomes Sunday's question."]
+  ],
+  invite: "Know someone who'd like this? You can each make up to 3 invite links, one for each friend. Open Invite a friend, make a link, and send it however you like. More people means more answers worth reading."
+};
 
 // ---------- small helpers ----------
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -62,6 +86,12 @@ async function restPatch(path, body) {
     method: "PATCH", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify(body)
   });
   if (!r.ok) throw new Error("Supabase update: " + (await r.text()).slice(0, 200));
+}
+async function restPost(path, body) {
+  const r = await fetch(SB + "/rest/v1" + path, {
+    method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify(body)
+  });
+  if (!r.ok) throw new Error("Supabase save: " + (await r.text()).slice(0, 200));
 }
 async function emailsById() {
   const out = {};
@@ -105,7 +135,7 @@ async function loadContext(now) {
 }
 
 // ---------- what goes in one person's email ----------
-function contentFor(userId, ctx, pref) {
+function contentFor(userId, ctx, pref, opts = {}) {
   const me = ctx.profiles[userId] || {};
   const today = ctx.today;
   const myDays = new Set(ctx.posts.filter((p) => p.user_id === userId).map((p) => p.day));
@@ -126,7 +156,7 @@ function contentFor(userId, ctx, pref) {
     const s = ctx.score[p.id] || 0;
     if (!best[p.day] || s > best[p.day].s || (s === best[p.day].s && p.created_at < best[p.day].p.created_at)) best[p.day] = { s, p };
   }
-  const picks = Object.values(best).sort((a, b) => b.s - a.s || (a.p.created_at < b.p.created_at ? 1 : -1)).slice(0, 2).map((x) => x.p);
+  const picks = Object.values(best).sort((a, b) => b.s - a.s || (a.p.created_at < b.p.created_at ? 1 : -1)).slice(0, opts.maxPicks || 2).map((x) => x.p);
 
   // anonymous vote: only if there is something this person hasn't rated yet
   const voted = ctx.votesBy[userId] || new Set();
@@ -141,7 +171,10 @@ function contentFor(userId, ctx, pref) {
 
   const needsPhoto = !!(me.photos !== undefined && !(me.photos && me.photos.main));
   const othersToday = ctx.answeredToday - (answeredToday ? 1 : 0);
+  const weekStart = addDays(today, -6);
+  const weekPosts = ctx.posts.filter((p) => p.day >= weekStart && ctx.profiles[p.user_id] && !ctx.profiles[p.user_id].blocked);
   return {
+    name: me.display_name || "", weekAnswers: weekPosts.length, weekPeople: new Set(weekPosts.map((p) => p.user_id)).size,
     today, question: ctx.question, answeredToday, othersToday, missedCount: missedDays.length, picks: picks.map((p) => ({
       title: p.title, caption: p.caption, author: p.author_name, reactions: ctx.reactionCount[p.id] || 0, comments: ctx.commentCount[p.id] || 0
     })),
@@ -167,9 +200,46 @@ const S = {
   vote: "background:#ffffff;border:1px solid #888888;padding:8px 10px;font:15px 'Courier New',monospace;color:#111111;",
   hint: "font:12px Arial,Helvetica,sans-serif;color:#333333;padding:6px 2px 0;",
   note: "background:#fffbe0;border:1px solid #c9b84a;padding:8px 10px;font:13px Arial,Helvetica,sans-serif;color:#111111;",
+  letter: "background:#fffbe0;border:1px solid #c9b84a;padding:14px 16px;font:15px/1.5 Arial,Helvetica,sans-serif;color:#111111;",
+  item: "background:#ffffff;border:1px solid #888888;padding:8px 10px;font:14px/1.45 Arial,Helvetica,sans-serif;color:#111111;",
   foot: "font:12px/1.6 Arial,Helvetica,sans-serif;color:#e8f6f7;text-align:center;padding:14px 0 4px;"
 };
 const gap = '<div style="height:10px;line-height:10px;">&nbsp;</div>';
+
+function pickCards(picks) {
+  const html = [], text = [];
+  picks.forEach((p, i) => {
+    if (i) html.push(gap);
+    const cap = clip(p.caption, 150);
+    const m = ["— " + p.author, p.reactions ? plural(p.reactions, "reaction", "reactions") : "", p.comments ? plural(p.comments, "comment", "comments") : ""].filter(Boolean).join(" · ");
+    html.push('<div style="' + S.card + '"><div style="' + S.ttl + '">' + esc(clip(p.title, 90)) + "</div>" +
+      (cap ? '<div style="' + S.cap + '">' + esc(cap) + "</div>" : "") + '<div style="' + S.meta + '">' + esc(m) + "</div></div>");
+    text.push(clip(p.title, 90) + (cap ? " - " + cap : "") + " (" + m + ")");
+  });
+  return { html: html.join(""), text };
+}
+
+// the little "for you" notes: new comments on your answers, add a photo
+function notesFor(c, links) {
+  const site = links.site.replace(/\/$/, ""), notes = [];
+  if (c.commenters.length) {
+    const names = c.commenters.length <= 2 ? c.commenters.join(" and ") : c.commenters.slice(0, 2).join(", ") + " and " + (c.commenters.length - 2) + " more";
+    const on = c.commentedTitle ? 'your answer "' + clip(c.commentedTitle, 60) + '"' : plural(c.commentedPosts, "of your answers", "of your answers");
+    notes.push({ html: "<b>" + esc(names) + "</b> commented on " + esc(on) + ". &nbsp;<a href=\"" + esc(site + "/#comments") + "\">Read them</a>", text: names + " commented on " + on + ": " + site + "/#comments" });
+  }
+  if (c.needsPhoto) notes.push({ html: "Add a photo so friends know who you are. &nbsp;<a href=\"" + esc(site + "/#photos") + "\">Add one</a>", text: "Add a photo so friends know who you are: " + site + "/#photos" });
+  return notes;
+}
+
+function wrapEmail(parts, dateLabel, footHtml) {
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(SITE_NAME) + '</title></head>' +
+    '<body style="' + S.body + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#2b7f86;"><tr><td align="center" style="padding:18px 10px;">' +
+    '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;' + S.win + '"><tr><td style="' + S.tb + '">' + esc(SITE_NAME) + '</td></tr>' +
+    '<tr><td style="padding:14px;"><div style="' + S.brand + '">' + esc(SITE_NAME) + ' <span style="float:right;font:12px \'Courier New\',monospace;color:#222222;padding-top:12px;">' + esc(dateLabel) + "</span></div>" +
+    parts.join("") + "</td></tr></table>" +
+    '<div style="' + S.foot + 'max-width:600px;">' + footHtml + "</div>" +
+    "</td></tr></table></body></html>";
+}
 
 function render(c, who, links, prefLabel) {
   const dateLabel = new Date(Date.parse(c.today + "T12:00:00Z")).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
@@ -196,14 +266,7 @@ function render(c, who, links, prefLabel) {
   if (c.picks.length) {
     parts.push('<div style="' + S.lab + '">While you were away</div>');
     text.push("WHILE YOU WERE AWAY");
-    c.picks.forEach((p, i) => {
-      if (i) parts.push(gap);
-      const cap = clip(p.caption, 150);
-      const m = ["— " + p.author, p.reactions ? plural(p.reactions, "reaction", "reactions") : "", p.comments ? plural(p.comments, "comment", "comments") : ""].filter(Boolean).join(" · ");
-      parts.push('<div style="' + S.card + '"><div style="' + S.ttl + '">' + esc(clip(p.title, 90)) + "</div>" +
-        (cap ? '<div style="' + S.cap + '">' + esc(cap) + "</div>" : "") + '<div style="' + S.meta + '">' + esc(m) + "</div></div>");
-      text.push(clip(p.title, 90) + (cap ? " - " + cap : "") + " (" + m + ")");
-    });
+    const pc = pickCards(c.picks); parts.push(pc.html); text.push(...pc.text);
     parts.push('<div style="padding-top:10px;"><a href="' + esc(links.site) + '" style="' + S.btn + '">Catch up on ' + esc(plural(c.missedCount, "missed day", "missed days")) + "</a></div>");
     parts.push('<div style="' + S.hint + '">Answer today\'s question, then open each day to see everyone\'s replies. The questions are a surprise.</div>');
     text.push("", "Catch up on " + plural(c.missedCount, "missed day", "missed days") + ": " + links.site, "");
@@ -221,13 +284,7 @@ function render(c, who, links, prefLabel) {
     text.push("Votes are anonymous. Vote: " + links.vote, "");
   }
 
-  const notes = [];
-  if (c.commenters.length) {
-    const names = c.commenters.length <= 2 ? c.commenters.join(" and ") : c.commenters.slice(0, 2).join(", ") + " and " + (c.commenters.length - 2) + " more";
-    const on = c.commentedTitle ? 'your answer "' + clip(c.commentedTitle, 60) + '"' : plural(c.commentedPosts, "of your answers", "of your answers");
-    notes.push({ html: "<b>" + esc(names) + "</b> commented on " + esc(on) + ". &nbsp;<a href=\"" + esc(links.site.replace(/\/$/, "") + "/#comments") + "\">Read them</a>", text: names + " commented on " + on + ": " + links.site.replace(/\/$/, "") + "/#comments" });
-  }
-  if (c.needsPhoto) notes.push({ html: "Add a photo so friends know who you are. &nbsp;<a href=\"" + esc(links.site.replace(/\/$/, "") + "/#photos") + "\">Add one</a>", text: "Add a photo so friends know who you are: " + links.site.replace(/\/$/, "") + "/#photos" });
+  const notes = notesFor(c, links);
   if (notes.length) {
     parts.push('<div style="' + S.lab + '">For you</div>');
     text.push("FOR YOU");
@@ -235,13 +292,7 @@ function render(c, who, links, prefLabel) {
     text.push("");
   }
 
-  const html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(SITE_NAME) + '</title></head>' +
-    '<body style="' + S.body + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#2b7f86;"><tr><td align="center" style="padding:18px 10px;">' +
-    '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;' + S.win + '"><tr><td style="' + S.tb + '">' + esc(SITE_NAME) + '</td></tr>' +
-    '<tr><td style="padding:14px;"><div style="' + S.brand + '">' + esc(SITE_NAME) + ' <span style="float:right;font:12px \'Courier New\',monospace;color:#222222;padding-top:12px;">' + esc(dateLabel) + "</span></div>" +
-    parts.join("") + "</td></tr></table>" +
-    '<div style="' + S.foot + 'max-width:600px;">You asked for ' + esc(prefLabel) + ' reminders.<br><a href="' + esc(links.manage) + '" style="color:#ffffff;">Change how often</a> &middot; <a href="' + esc(links.unsub) + '" style="color:#ffffff;">Unsubscribe in one click</a></div>' +
-    "</td></tr></table></body></html>";
+  const html = wrapEmail(parts, dateLabel, "You asked for " + esc(prefLabel) + ' reminders.<br><a href="' + esc(links.manage) + '" style="color:#ffffff;">Change how often</a> &middot; <a href="' + esc(links.unsub) + '" style="color:#ffffff;">Unsubscribe in one click</a>');
   const plain = SITE_NAME + " - " + dateLabel + "\n\n" + text.join("\n").trim() + "\n\n--\nChange how often: " + links.manage + "\nUnsubscribe: " + links.unsub + "\n";
   const subject = oneLine(c.question || "A new question is waiting on " + SITE_NAME).slice(0, 150);
   return { subject, html, text: plain };
@@ -260,6 +311,74 @@ function buildEmail(userId, ctx, pref, opts = {}) {
   return { ...out, links };
 }
 
+// ---------- the one-time announcement ----------
+function renderAnnounce(c, links) {
+  const dateLabel = new Date(Date.parse(c.today + "T12:00:00Z")).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+  const first = oneLine(c.name).split(" ")[0];
+  const hello = first ? "Hey " + first + "," : "Hey,";
+  const parts = [], text = [];
+  const small = '<div style="height:6px;line-height:6px;">&nbsp;</div>';
+  const btn = (href, label, st) => '<div style="padding-top:10px;"><a href="' + esc(href) + '" style="' + (st || S.btn) + '">' + label + "</a></div>";
+
+  parts.push('<div style="' + S.lab + '">A note from Joe</div>');
+  parts.push('<div style="' + S.letter + '"><p style="margin:0 0 10px;">' + esc(hello) + "</p>" +
+    ANNOUNCE.note.map((t) => '<p style="margin:0 0 10px;">' + esc(t) + "</p>").join("") + '<p style="margin:0;">Joe</p></div>');
+  text.push("A NOTE FROM JOE", hello, "", ...ANNOUNCE.note.flatMap((t) => [t, ""]), "Joe", "");
+
+  parts.push('<div style="' + S.lab + '">What&#39;s new</div>');
+  text.push("WHAT'S NEW");
+  ANNOUNCE.news.forEach(([t, d], i) => {
+    if (i) parts.push(small);
+    parts.push('<div style="' + S.item + '"><b>' + esc(t) + "</b><br>" + esc(d) + "</div>");
+    text.push("- " + t + ": " + d);
+  });
+  parts.push(btn(links.reminders, "Set up email reminders"));
+  text.push("", "Set up email reminders: " + links.reminders, "");
+
+  if (c.picks.length || c.weekAnswers > 0) {
+    parts.push('<div style="' + S.lab + '">Lately on the site</div>');
+    text.push("LATELY ON THE SITE");
+    if (c.weekAnswers > 0) {
+      const t = plural(c.weekAnswers, "answer", "answers") + " from " + plural(c.weekPeople, "friend", "friends") + " in the last week.";
+      parts.push('<div style="' + S.hint + 'padding-bottom:8px;">' + esc(t) + "</div>"); text.push(t);
+    }
+    if (c.picks.length) {
+      const pc = pickCards(c.picks); parts.push(pc.html); text.push(...pc.text);
+      if (c.missedCount > 0) { parts.push(btn(links.site, "Catch up on " + esc(plural(c.missedCount, "missed day", "missed days")))); text.push("", "Catch up on " + plural(c.missedCount, "missed day", "missed days") + ": " + links.site); }
+      parts.push('<div style="' + S.hint + '">Answer today\'s question, then open each day to see everyone\'s replies. The questions are a surprise.</div>');
+    }
+    text.push("");
+  }
+
+  if (c.question) {
+    parts.push('<div style="' + S.lab + '">Today\'s question</div><div style="' + S.q + '">' + esc(c.question) + "</div>");
+    text.push("TODAY'S QUESTION", c.question);
+    if (!c.answeredToday) { parts.push(btn(links.site, "Answer it &rarr;", S.go)); text.push("Answer it: " + links.site); }
+    text.push("");
+  }
+
+  const notes = notesFor(c, links);
+  if (notes.length) {
+    parts.push('<div style="' + S.lab + '">For you</div>'); text.push("FOR YOU");
+    notes.forEach((n, i) => { if (i) parts.push(small); parts.push('<div style="' + S.note + '">' + n.html + "</div>"); text.push(n.text); });
+    text.push("");
+  }
+
+  parts.push('<div style="' + S.lab + '">Bring a friend</div><div style="' + S.note + '">' + esc(ANNOUNCE.invite) + "</div>");
+  parts.push(btn(links.invites, "Invite a friend &rarr;"));
+  text.push("BRING A FRIEND", ANNOUNCE.invite, "Invite a friend: " + links.invites, "");
+
+  const html = wrapEmail(parts, dateLabel, 'A one-time note from Joe. You will only get reminder emails if you turn them on.<br><a href="' + esc(links.manage) + '" style="color:#ffffff;">Email reminder settings</a>');
+  const plain = SITE_NAME + " - " + dateLabel + "\n\n" + text.join("\n").trim() + "\n\n--\nA one-time note from Joe. You will only get reminder emails if you turn them on.\nEmail reminder settings: " + links.manage + "\n";
+  return { subject: ANNOUNCE.subject, html, text: plain };
+}
+
+function buildAnnounce(userId, ctx) {
+  const c = contentFor(userId, ctx, null, { maxPicks: 3 });
+  const links = { site: SITE + "/", invites: SITE + "/#invites", reminders: SITE + "/#reminders", manage: SITE + "/#reminders" };
+  return { ...renderAnnounce(c, links), links };
+}
+
 // ---------- sending ----------
 async function sendMail(to, mail) {
   if (!RESEND || !FROM) throw new Error("RESEND_API_KEY and MAIL_FROM are not set.");
@@ -267,7 +386,8 @@ async function sendMail(to, mail) {
     method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: FROM, to: [to], subject: mail.subject, html: mail.html, text: mail.text,
-      headers: { "List-Unsubscribe": "<" + mail.links.unsub + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }
+      ...(REPLY_TO ? { reply_to: REPLY_TO } : {}),
+      ...(mail.links && mail.links.unsub ? { headers: { "List-Unsubscribe": "<" + mail.links.unsub + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } } : {})
     })
   });
   if (!r.ok) throw new Error("Resend " + r.status + ": " + (await r.text()).slice(0, 200));
@@ -292,6 +412,35 @@ async function runSchedule(now) {
     } catch (ex) { result.failed.push(String(ex.message || ex).slice(0, 160)); }
     await sleep(600);   // Resend allows about two sends a second
   }
+  return result;
+}
+
+// The one-time announcement. Preview by default; {send:true} sends; {only:"username"} sends to one person as a test.
+async function runAnnounce(now, opts = {}) {
+  const tag = clip(opts.tag || ANNOUNCE.tag, 60);
+  const only = oneLine(opts.only).toLowerCase();
+  const send = opts.send === true;
+  const [ctx, emails] = await Promise.all([loadContext(now), emailsById()]);
+  let already = new Set();
+  if (!only) already = new Set((await rest("/announcements_sent?select=user_id&tag=eq." + encodeURIComponent(tag) + "&limit=5000")).map((r) => r.user_id));
+  const result = { ok: true, mode: !send ? "preview only, nothing sent" : only ? "test, sent to one person" : "send", tag, will_send: [], already_got_it: [], skipped: [], sent: 0, failed: [] };
+  const people = Object.values(ctx.profiles).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  for (const prof of people) {
+    const to = emails[prof.id], name = prof.display_name || prof.username;
+    if (only && prof.username.toLowerCase() !== only && String(to || "").toLowerCase() !== only) continue;
+    if (prof.blocked) { result.skipped.push(name + " (paused)"); continue; }
+    if (!to) { result.skipped.push(name + " (no email)"); continue; }
+    if (already.has(prof.id)) { result.already_got_it.push(name); continue; }
+    result.will_send.push(name);
+    if (!send) continue;
+    try {
+      await sendMail(to, buildAnnounce(prof.id, ctx));
+      result.sent++;
+      if (!only) await restPost("/announcements_sent", { tag, user_id: prof.id }).catch((ex) => result.failed.push(name + ": sent, but not logged (" + String(ex.message || ex).slice(0, 80) + ")"));
+    } catch (ex) { result.failed.push(name + ": " + String(ex.message || ex).slice(0, 120)); }
+    await sleep(600);
+  }
+  if (only && !result.will_send.length && !result.skipped.length) result.skipped.push("nobody matched '" + only + "'");
   return result;
 }
 
@@ -322,8 +471,11 @@ async function handler(req) {
   const secret = req.headers.get("x-cron-secret");
   if (secret) {
     if (!CRON || secret !== CRON) return json({ error: "no" }, 401);
-    try { return json({ ok: true, ...(await runSchedule(new Date())) }); }
-    catch (ex) { return json({ error: String(ex.message || ex).slice(0, 300) }, 500); }
+    const body = await req.json().catch(() => ({}));
+    try {
+      if (body && body.announce) return json(await runAnnounce(new Date(), { send: body.send === true, only: body.only, tag: body.tag }));
+      return json({ ok: true, ...(await runSchedule(new Date())) });
+    } catch (ex) { return json({ error: String(ex.message || ex).slice(0, 300) }, 500); }
   }
 
   // a member asking for a test email to themselves
@@ -349,4 +501,4 @@ async function handler(req) {
 
 if (typeof Deno !== "undefined" && Deno.serve) Deno.serve(handler);
 // (exposed so the checks that ship with the site can run the same code)
-globalThis.__reminders = { due, localParts, contentFor, buildEmail, render, handler, runSchedule, loadContext, dayKeyOf, addDays };
+globalThis.__reminders = { due, localParts, contentFor, buildEmail, render, buildAnnounce, runAnnounce, handler, runSchedule, loadContext, dayKeyOf, addDays };
