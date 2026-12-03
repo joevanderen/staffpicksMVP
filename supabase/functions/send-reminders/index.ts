@@ -33,8 +33,9 @@ const ANNOUNCE = {
   tag: "announce-2026-12",             // each person gets each tag once. Use a new tag for a different announcement.
   subject: "New on The Algorhythm: reminders, editing, and room for your friends",
   note: [
-    "One quick note from me, and then I'll leave your inbox alone.",
-    "Thanks to everyone who's been answering. I've been fixing and adding things based on what you told me, and I wanted you to see what's changed. Your friends have posted some good stuff lately too, so there's a taste of it below."
+    "Just a quick word from our founder (lol):",
+    "The team is thrilled to have you as part of this splendid beta test. Your commitment to something greater than yourself will not be forgotten, comrade!",
+    "Please come check out all the cool new features and bug fixes we have been working on over here at HQ. You are so beautiful."
   ],
   news: [
     ["Email reminders (optional)", "Get one email a day, or one a week, at the hour you pick. It shows the question and a couple of answers you missed. It's off unless you turn it on."],
@@ -320,10 +321,10 @@ function renderAnnounce(c, links) {
   const small = '<div style="height:6px;line-height:6px;">&nbsp;</div>';
   const btn = (href, label, st) => '<div style="padding-top:10px;"><a href="' + esc(href) + '" style="' + (st || S.btn) + '">' + label + "</a></div>";
 
-  parts.push('<div style="' + S.lab + '">A note from Joe</div>');
+  parts.push('<div style="' + S.lab + '">A word from our founder</div>');
   parts.push('<div style="' + S.letter + '"><p style="margin:0 0 10px;">' + esc(hello) + "</p>" +
     ANNOUNCE.note.map((t) => '<p style="margin:0 0 10px;">' + esc(t) + "</p>").join("") + '<p style="margin:0;">Joe</p></div>');
-  text.push("A NOTE FROM JOE", hello, "", ...ANNOUNCE.note.flatMap((t) => [t, ""]), "Joe", "");
+  text.push("A WORD FROM OUR FOUNDER", hello, "", ...ANNOUNCE.note.flatMap((t) => [t, ""]), "Joe", "");
 
   parts.push('<div style="' + S.lab + '">What&#39;s new</div>');
   text.push("WHAT'S NEW");
