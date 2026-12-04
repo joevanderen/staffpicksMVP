@@ -151,3 +151,9 @@ select id, status_code, content::text from net._http_response order by created d
 ```
 
 Running step 3 twice is safe: people already logged in `announcements_sent` are skipped, and anyone whose send failed is retried. For a different announcement later, change the words and the `tag` in `ANNOUNCE`.
+
+## Update 10: feedback box, and the Friday check-in
+
+**Send feedback** (sidebar): members pick *Something's broken / I have an idea / Something else*, write up to 1000 characters, and send. Up to 5 an hour each. Members see only their own notes; admins see everyone's (with a short device description such as "iPhone/iPad Safari"), and can tick notes off with **Mark done**. Setup: run `supabase-update-10.sql` in the SQL Editor, then merge. You can also read the raw table in Supabase > Table Editor > `feedback`.
+
+**Weekly check-in** (`queries/weekly-activity.sql`): paste query 1 into the SQL Editor for the trend (answers, people who answered, % of members active, busy days per week). The second query, inside the comment at the bottom, lists every member as active, slipping or quiet, which is the list of who to text. Nothing to install.

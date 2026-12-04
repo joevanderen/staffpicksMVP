@@ -325,3 +325,12 @@ select { font: inherit; padding: 3px 6px; background: #fff; border: 2px solid; b
 .slot-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 0; }
 .slot-info small { color: #555; font-size: 12px; }
 .slot-info .row { margin-top: 4px; flex-wrap: wrap; }
+
+/* feedback page */
+.fb-list { margin-top: 16px; }
+.fb-head { font-size: 14px; margin: 0 0 6px; }
+.fb { border-top: 1px dashed #888; padding: 8px 0; }
+.fb p { margin: 2px 0; }
+.fb .fb-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb.done { opacity: .55; }
+.fb .rbtn { margin-top: 4px; }
