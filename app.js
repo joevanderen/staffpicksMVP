@@ -152,6 +152,12 @@
       clearPhotos: () => rpc_("clear_my_photos"),
       adminClearPhotos: (id) => rpc_("admin_clear_photos", { p_user: id }),
       getReminders: () => req("/reminder_prefs?select=pref,hour,tz&limit=1").then((r) => (r && r[0]) || null),
+      listFriendships: () => req("/friendships?select=a,b&limit=2000"),
+      listFriendRequests: () => req("/friend_requests?select=from_id,to_id,declined,created_at&limit=500"),
+      sendFriendRequest: (id) => rpc_("send_friend_request", { p_to: id }),
+      respondFriendRequest: (id, accept) => rpc_("respond_friend_request", { p_from: id, p_accept: !!accept }),
+      cancelFriendRequest: (id) => rpc_("cancel_friend_request", { p_to: id }),
+      removeFriend: (id) => rpc_("remove_friend", { p_other: id }),
       getReplyEmails: () => req("/reply_mail?select=off&limit=1").then((r) => !(r && r[0] && r[0].off)),
       setReplyEmails: (on) => rpc_("set_reply_emails", { p_on: !!on }),
       listSkips: () => req("/inbox_skips?select=day&limit=500"),
@@ -352,6 +358,8 @@
   let reactions = {}; // postId -> { kind: { n, mine, names: [] } }
   let saves = {};     // postId -> { names: [], mine }
   let profilesById = {}, profilesByName = {};
+  // Friends: ids of my friends, who asked me (not yet answered), and who I asked.
+  let friendIds = new Set(), reqIn = [], reqOut = new Set(), feedScope = "all";
   let commentsByPost = {};  // postId -> [comment, ...] oldest first
   const commentsOpen = new Set();
   let questions = [];       // member-suggested questions this person may see
@@ -410,6 +418,7 @@
     await loadQuestions();
     await loadPhotos();
     await loadSkips();
+    await loadFriends();
   }
   // Member questions: closes finished votes, opens the next one, then reads what this member may see.
   async function loadQuestions(skipRound) {
@@ -1107,13 +1116,19 @@
       return;
     }
     if (day === today) { const nudge = inviteNudge(); if (nudge) m.append(nudge); }
-    const list = postsByDay[day] || [];
+    const canFriends = friendsReady();
+    const scope = canFriends && feedScope === "friends" ? "friends" : "all";
+    const all = postsByDay[day] || [];
+    const list = scope === "friends" ? all.filter((p) => p.user_id === me.id || friendIds.has(p.user_id)) : all;
+    const tab = (label, key) => el("button", { class: "tab" + (scope === key ? " active" : ""), role: "tab", "aria-selected": String(scope === key), text: label,
+      onclick: () => { feedScope = key; renderDay(day); } });
     const body = [
       el("div", { class: "tabs", role: "tablist", "aria-label": "Feed scope" },
-        el("button", { class: "tab active", role: "tab", "aria-selected": "true", text: "Global" }),
-        ...["Nation", "State", "City", "Friends & family"].map((n) => el("button", { class: "tab", disabled: "disabled", title: "Coming later", text: n })))
+        tab("Everyone", "all"),
+        canFriends ? tab("Friends", "friends") : el("button", { class: "tab", disabled: "disabled", title: "Log in to use friends", text: "Friends" }),
+        ...["Nation", "State", "City"].map((n) => el("button", { class: "tab", disabled: "disabled", title: "Coming later", text: n })))
     ];
-    if (!list.length) body.push(el("p", { class: "empty", text: "No answers yet." }));
+    if (!list.length) body.push(el("p", { class: "empty", text: scope === "friends" ? "None of your friends have answered this one yet." : "No answers yet." }));
     for (const p of list) body.push(makeCard(p));
     m.append(panel("The shelf · " + list.length + (list.length === 1 ? " answer" : " answers"), ...body));
   }
@@ -1686,6 +1701,7 @@
       askedDays.forEach((d, i) => { if (i) ln.append(", "); ln.append(el("a", { href: "#day=" + d, text: fmtDay(d, { month: "short", day: "numeric" }) })); });
       body.push(ln);
     }
+    if (me && prof.id !== me.id && friendsReady()) body.push(el("p", {}, friendControls(prof, () => renderProfile(username))));
     if (me && prof.id === me.id) body.push(el("p", {}, el("a", { href: "#photos", text: "Change my photos" }), " · ", el("a", { href: "#invites", text: "Invite a friend" })));
     if (isAdmin() && prof.id !== me.id && prof.photos && Object.keys(prof.photos).length) {
       body.push(el("div", { class: "row" }, el("button", { class: "btn small", type: "button", text: "Remove their photos (admin)", onclick: async () => {
@@ -1721,6 +1737,72 @@
     const hiddenN = theirs.length - visible.length;
     if (hiddenN > 0) cards.push(el("p", { class: "hint", text: hiddenN + (hiddenN === 1 ? " more answer is" : " more answers are") + " on days you haven't answered yet." }));
     m.append(panel("Answers", ...cards));
+  }
+
+  // ----- friends -----
+  async function loadFriends() {
+    if (!(REMOTE && me)) { friendIds = new Set(); reqIn = []; reqOut = new Set(); return; }
+    try {
+      const [fr, rq] = await Promise.all([store.listFriendships(), store.listFriendRequests()]);
+      friendIds = new Set((fr || []).map((r) => (r.a === me.id ? r.b : r.a)));
+      reqIn = (rq || []).filter((r) => r.to_id === me.id && !r.declined).map((r) => r.from_id).filter((id) => profilesById[id] && !profilesById[id].blocked);
+      reqOut = new Set((rq || []).filter((r) => r.from_id === me.id).map((r) => r.to_id));
+    } catch { /* friends tables not set up yet: the site just works without them */ }
+  }
+  const friendsReady = () => !!(REMOTE && me);
+  // One button that does the right thing for someone's status with you: Add / Requested / Accept / Friends.
+  function friendControls(prof, after) {
+    const box = el("span", { class: "friendctl" });
+    const msg = el("small", { class: "hint", role: "status" });
+    const act = async (fn, text) => {
+      box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      msg.textContent = "";
+      try { await fn(); await loadFriends(); renderSidebar(); after && after(); }
+      catch (ex) {
+        if (ex && ex.sessionEnded) return;
+        msg.textContent = /too_many/.test(String(ex && ex.message)) ? "That's the most requests you can have out at once." : "Couldn't do that. Try again in a moment.";
+        box.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+      }
+    };
+    const btn = (label, fn, cls) => el("button", { class: "btn small " + (cls || ""), type: "button", text: label, onclick: fn });
+    if (friendIds.has(prof.id)) {
+      box.append(el("span", { class: "ok", text: "✓ Friends" }), " ",
+        el("button", { class: "linklike", type: "button", text: "Remove", onclick: () => { if (confirm("Remove " + prof.display_name + " as a friend? They won't be told.")) act(() => store.removeFriend(prof.id)); } }));
+    } else if (reqIn.includes(prof.id)) {
+      box.append(btn("Accept", () => act(() => store.respondFriendRequest(prof.id, true))), " ",
+        el("button", { class: "linklike", type: "button", text: "Not now", onclick: () => act(() => store.respondFriendRequest(prof.id, false)) }));
+    } else if (reqOut.has(prof.id)) {
+      box.append(el("span", { class: "hint", text: "Requested" }), " ",
+        el("button", { class: "linklike", type: "button", text: "Cancel", onclick: () => act(() => store.cancelFriendRequest(prof.id)) }));
+    } else {
+      box.append(btn("Add friend", () => act(() => store.sendFriendRequest(prof.id))));
+    }
+    box.append(" ", msg);
+    return box;
+  }
+
+  async function renderFriends() {
+    const m = main(); m.textContent = "";
+    const body = el("div", {});
+    m.append(panel("Friends", body));
+    if (!friendsReady()) { body.append(el("p", { class: "empty", text: "Friends need a login." })); return; }
+    await loadFriends();
+    body.textContent = "";
+    const people = Object.values(profilesById).filter((p) => p.id !== me.id && !p.blocked);
+    const byName = (a, b) => String(a.display_name).localeCompare(String(b.display_name));
+    const row = (p) => el("div", { class: "mail-row" }, avatar(p, 32), el("span", { class: "t" }, el("a", { href: "#u=" + p.username, text: p.display_name }), el("small", { text: "@" + p.username })), friendControls(p, () => renderFriends()));
+    const asked = people.filter((p) => reqIn.includes(p.id)).sort(byName);
+    if (asked.length) { body.append(el("h3", { text: "Wants to be your friend (" + asked.length + ")" })); asked.forEach((p) => body.append(row(p))); }
+    const mine = people.filter((p) => friendIds.has(p.id)).sort(byName);
+    body.append(el("h3", { text: "Your friends (" + mine.length + ")" }));
+    if (!mine.length) body.append(el("p", { class: "empty", text: "No friends yet. Add people below." }));
+    mine.forEach((p) => body.append(row(p)));
+    const others = people.filter((p) => !friendIds.has(p.id) && !reqIn.includes(p.id)).sort(byName);
+    body.append(el("h3", { text: "Everyone else here (" + others.length + ")" }));
+    if (!others.length) body.append(el("p", { class: "empty", text: "You're friends with everyone." }));
+    others.forEach((p) => body.append(row(p)));
+    body.append(el("p", { class: "hint", text: "Right now everyone can still see everyone's answers. Friends is the first step: the Friends tab on each day shows just your friends. Removing a friend or ignoring a request never tells the other person." }),
+      el("p", {}, el("a", { href: "#invites", text: "Invite someone new" }), " (you'll be friends as soon as they join)."));
   }
 
   // ----- invite links -----
@@ -2010,6 +2092,7 @@
     if (h === "photos") return { view: "photos" };
     if (h === "reminders") return { view: "reminders" };
     if (h === "feedback") return { view: "feedback" };
+    if (h === "friends") return { view: "friends" };
     if (h === "design") return { view: "design" };
     if (h.startsWith("u=")) return { view: "profile", username: decodeURIComponent(h.slice(2)).toLowerCase() };
     return { view: "day", day: todayKey() };
@@ -2040,6 +2123,7 @@
       item("list", "My list", { active: route.view === "list", badge: saved || 0 }));
     if (me) {
       side.append(
+        item("friends", "Friends", { active: route.view === "friends", unread: reqIn.length > 0, badge: reqIn.length || 0 }),
         item("invites", "Invite a friend", { active: route.view === "invites", sub: "bring someone in" }));
       side.lastChild.classList.add("invite");
       side.append(
@@ -2136,6 +2220,7 @@
     else if (route.view === "photos" && me) renderPhotos();
     else if (route.view === "reminders" && me) renderReminders();
     else if (route.view === "feedback" && me) renderFeedback();
+    else if (route.view === "friends" && me) renderFriends();
     else if (route.view === "design" && me) renderDesigner();
     else renderDay(route.view === "day" ? route.day : todayKey());
     window.scrollTo({ top: 0 });

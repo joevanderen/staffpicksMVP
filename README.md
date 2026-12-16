@@ -171,3 +171,12 @@ Three steps, in this order:
 **Reply emails:** when friends comment on your answers, you get one small email. On by default; switch off on the Email reminders page, or with the one-click link in any email. Comments wait 10 minutes so a burst becomes one email; at most one email per person every 3 hours; nothing between 11 PM and 7 AM in the person's time (their reminder time zone, else Buenos Aires). Reactions only appear inside an email that already has a comment. Check it by looking at the hourly run's response in `net._http_response`: it now has a `replies` part with `due`, `sent` and `failed`.
 
 **Inbox:** shows the last 7 days (older days stay in Past days), the badge stops at 9+, **Skip all** sits at the top, and skipped days follow your account to other devices. **New answers** is the new name for Late to the Party, with a line explaining what it is.
+
+## Update 12: friends (step 1)
+Order: 1) run `supabase-update-12.sql`, 2) deploy the new `supabase/functions/send-reminders/index.ts`, 3) merge.
+
+- **Friends page** (sidebar): requests to answer, your friends, everyone else with an **Add friend** button. The same button is on every profile.
+- Requests need accepting. Saying "Not now" is silent: the sender keeps seeing "Requested". Removing a friend or cancelling is silent too. Up to 20 requests per person.
+- **Starting friendships:** the SQL makes everyone friends with the first admin (you) and with whoever invited them. New members become friends with their inviter automatically.
+- **Friends tab:** each day's answers can be filtered to just your friends (and you). This does NOT hide anything yet: everyone still sees everything. Audiences come in the next step.
+- Friend requests ride along in reply emails (they never trigger one by themselves).
