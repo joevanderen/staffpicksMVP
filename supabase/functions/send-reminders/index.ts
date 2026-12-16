@@ -6,6 +6,9 @@
 // It also answers two small requests from the site:
 //   POST  (logged-in member, {test:true})  -> sends that member one email right now
 //   GET   ?unsub=<token>                   -> the one-click unsubscribe link in every email
+//   GET   ?unsub_replies=<id>.<signature>  -> the one-click "stop reply emails" link
+// Every hourly run also sends REPLY EMAILS: when friends comment on your answers you get one small batched email
+// (reactions only ride along). On by default; at most one every 3 hours per person; never between 11 PM and 7 AM their time.
 // And one thing only the site owner can ask for (needs the CRON_SECRET):
 //   POST  {announce:true}                  -> a PREVIEW of who would get the one-time announcement (sends nothing)
 //   POST  {announce:true, send:true}       -> sends it, once per person (logged in the announcements_sent table)
@@ -93,6 +96,18 @@ async function restPost(path, body) {
     method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify(body)
   });
   if (!r.ok) throw new Error("Supabase save: " + (await r.text()).slice(0, 200));
+}
+async function restUpsert(path, body) {
+  const r = await fetch(SB + "/rest/v1" + path, {
+    method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(body)
+  });
+  if (!r.ok) throw new Error("Supabase save: " + (await r.text()).slice(0, 200));
+}
+// A signed, per-person token for the "stop reply emails" link (no table needed; only this function can make one).
+async function sign(userId) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("replies:" + CRON), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(userId)));
+  return Array.from(sig.slice(0, 16)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 async function emailsById() {
   const out = {};
@@ -397,8 +412,7 @@ async function sendMail(to, mail) {
 async function runSchedule(now) {
   const prefs = await rest("/reminder_prefs?select=*&pref=neq.never&limit=1000");
   const dueNow = prefs.filter((p) => due(p, now));
-  const result = { due: dueNow.length, sent: 0, skipped: 0, failed: [] };
-  if (!dueNow.length) return result;
+  const result = { due: dueNow.length, sent: 0, skipped: 0, failed: [], replies: null };
   const [ctx, emails] = await Promise.all([loadContext(now), emailsById()]);
   for (const pref of dueNow) {
     const prof = ctx.profiles[pref.user_id];
@@ -413,6 +427,8 @@ async function runSchedule(now) {
     } catch (ex) { result.failed.push(String(ex.message || ex).slice(0, 160)); }
     await sleep(600);   // Resend allows about two sends a second
   }
+  try { result.replies = await runReplies(now, emails, ctx.profiles); }
+  catch (ex) { result.replies = { error: String(ex.message || ex).slice(0, 200) }; }
   return result;
 }
 
@@ -445,6 +461,110 @@ async function runAnnounce(now, opts = {}) {
   return result;
 }
 
+// ---------- reply emails: friends commented on your answers ----------
+const REPLY_WAIT_MIN = 10;          // wait a little so a burst of comments becomes one email
+const REPLY_GAP_HOURS = 3;          // at most one reply email per person every few hours
+const REPLY_QUIET = (h) => h >= 23 || h < 7;   // never between 11 PM and 7 AM in their time
+
+function renderReplies(name, groups, links) {
+  const nComments = groups.reduce((n, g) => n + g.comments.length, 0);
+  const nReact = groups.reduce((n, g) => n + g.reactions, 0);
+  const who = [...new Set(groups.flatMap((g) => g.comments.map((c) => c.author_name)))];
+  const names = who.length <= 2 ? who.join(" and ") : who.slice(0, 2).join(", ") + " and " + (who.length - 2) + " more";
+  const subject = nComments === 1 && groups.length === 1
+    ? who[0] + " commented on your answer" : plural(nComments, "new comment", "new comments") + " on your answers";
+  const parts = [], text = [];
+  const dateLabel = "";
+  parts.push('<div style="' + S.lab + '">' + esc(names) + (nComments === 1 ? " commented" : " commented") + "</div>");
+  text.push(subject.toUpperCase(), "");
+  for (const g of groups.slice(0, 5)) {
+    let inner = '<div style="' + S.ttl + '">' + esc(clip(g.title, 80)) + "</div>";
+    text.push('On "' + clip(g.title, 80) + '":');
+    for (const c of g.comments.slice(0, 6)) {
+      inner += '<div style="' + S.cap + 'padding-top:6px;"><b>' + esc(c.author_name) + ":</b> " + esc(clip(c.body, 220)) + "</div>";
+      text.push("  " + c.author_name + ": " + clip(c.body, 220));
+    }
+    if (g.comments.length > 6) { inner += '<div style="' + S.meta + '">and ' + (g.comments.length - 6) + " more</div>"; text.push("  and " + (g.comments.length - 6) + " more"); }
+    if (g.reactions) { inner += '<div style="' + S.meta + 'padding-top:6px;">Also: ' + plural(g.reactions, "reaction", "reactions") + " on this answer.</div>"; text.push("  Also: " + plural(g.reactions, "reaction", "reactions")); }
+    text.push("");
+    parts.push('<div style="' + S.card + 'margin-top:8px;">' + inner + "</div>");
+  }
+  if (groups.length > 5) { parts.push('<div style="' + S.meta + 'padding-top:8px;">and comments on ' + (groups.length - 5) + " more answers</div>"); text.push("and comments on " + (groups.length - 5) + " more answers", ""); }
+  parts.push('<div style="padding-top:14px;"><a href="' + esc(links.site + "#comments") + '" style="' + S.go + '">Read and reply &rarr;</a></div>');
+  text.push("Read and reply: " + links.site + "#comments");
+  const foot = "You get this when friends comment on your answers.<br>" +
+    '<a href="' + esc(links.manage) + '" style="color:#ffffff;">Settings</a> &middot; <a href="' + esc(links.unsub) + '" style="color:#ffffff;">Stop these emails in one click</a>';
+  const html = wrapEmail(parts, dateLabel, foot);
+  const plain = SITE_NAME + "\n\n" + text.join("\n").trim() + "\n\n--\nSettings: " + links.manage + "\nStop these emails: " + links.unsub + "\n";
+  return { subject: clip(subject, 120), html, text: plain, links };
+}
+
+// Pure planning step (also used by the checks): who gets a reply email right now, and what goes in it.
+function planReplies(now, data) {
+  const { profiles, posts, comments, reactions, replyRows, prefTz } = data;
+  const cutoff = now.getTime() - REPLY_WAIT_MIN * 60e3;
+  const postById = {}; for (const p of posts) postById[p.id] = p;
+  const byOwner = {};
+  for (const c of comments) {
+    const p = postById[c.post_id];
+    if (!p || !p.user_id || p.user_id === c.user_id) continue;      // your own replies on your own answer don't count
+    if (Date.parse(c.created_at) > cutoff) continue;                  // too fresh: wait for the rest of the burst
+    (byOwner[p.user_id] = byOwner[p.user_id] || []).push({ ...c, post: p });
+  }
+  const out = [];
+  for (const [uid, list] of Object.entries(byOwner)) {
+    const prof = profiles[uid];
+    if (!prof || prof.blocked) continue;
+    const row = replyRows[uid];
+    if (row && row.off) continue;
+    const cursor = row && row.last_sent_at ? Date.parse(row.last_sent_at) : Date.parse(prof.created_at || 0) || 0;
+    if (row && row.last_sent_at && cutoff - cursor < REPLY_GAP_HOURS * 3600e3) continue;   // emailed recently: keep them waiting
+    const lp = localParts(now, prefTz[uid] || FALLBACK_TZ);
+    if (REPLY_QUIET(lp.hour)) continue;
+    const fresh = list.filter((c) => Date.parse(c.created_at) > cursor).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    if (!fresh.length) continue;
+    const groups = {};
+    for (const c of fresh) (groups[c.post_id] = groups[c.post_id] || { title: c.post.title, comments: [], reactions: 0, post_id: c.post_id }).comments.push(c);
+    for (const r of reactions) {
+      const g = groups[r.post_id];
+      if (g && Date.parse(r.created_at) > cursor && Date.parse(r.created_at) <= cutoff) g.reactions++;
+    }
+    out.push({ userId: uid, cursorTo: new Date(cutoff).toISOString(), groups: Object.values(groups) });
+  }
+  return out;
+}
+
+async function runReplies(now, emails, ctxProfiles) {
+  const result = { due: 0, sent: 0, failed: [] };
+  const sinceIso = new Date(now.getTime() - 14 * 86400e3).toISOString();
+  const comments = await rest("/comments?select=id,post_id,user_id,author_name,body,created_at&hidden=eq.false&created_at=gte." + sinceIso + "&limit=5000");
+  if (!comments.length) return result;
+  const ids = [...new Set(comments.map((c) => c.post_id))];
+  const posts = [];
+  for (let i = 0; i < ids.length; i += 100) posts.push(...await rest("/posts?select=id,user_id,title&hidden=eq.false&id=in.(" + ids.slice(i, i + 100).join(",") + ")"));
+  const [reactions, rows, prefs] = await Promise.all([
+    rest("/reactions?select=post_id,created_at&created_at=gte." + sinceIso + "&limit=20000"),
+    rest("/reply_mail?select=user_id,off,last_sent_at&limit=3000").catch(() => []),
+    rest("/reminder_prefs?select=user_id,tz&limit=3000").catch(() => [])
+  ]);
+  const replyRows = {}; for (const r of rows) replyRows[r.user_id] = r;
+  const prefTz = {}; for (const r of prefs) prefTz[r.user_id] = r.tz;
+  const plan = planReplies(now, { profiles: ctxProfiles, posts, comments, reactions, replyRows, prefTz });
+  result.due = plan.length;
+  for (const item of plan) {
+    const to = emails[item.userId];
+    if (!to) continue;
+    const links = { site: SITE + "/", manage: SITE + "/#reminders", unsub: SB + "/functions/v1/send-reminders?unsub_replies=" + item.userId + "." + await sign(item.userId) };
+    try {
+      await sendMail(to, renderReplies(null, item.groups, links));
+      await restUpsert("/reply_mail", [{ user_id: item.userId, last_sent_at: item.cursorTo }]);
+      result.sent++;
+    } catch (ex) { result.failed.push(String(ex.message || ex).slice(0, 160)); }
+    await sleep(600);
+  }
+  return result;
+}
+
 // ---------- the web part ----------
 const CORS = { "Access-Control-Allow-Origin": SITE, "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin" };
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -463,6 +583,18 @@ async function handler(req) {
       '<body style="font-family:Arial,sans-serif;background:#2b7f86;margin:0;padding:40px 16px"><div style="max-width:460px;margin:0 auto;background:#c0c0c0;border:2px solid #404040;padding:20px">' +
       "<h2 style=\"margin:0 0 10px\">" + (ok ? "You're unsubscribed." : "That link didn't work.") + "</h2><p>" +
       (ok ? "No more reminder emails. You can turn them back on any time from the Email reminders page on the site." : "Open the site and use the Email reminders page instead.") +
+      '</p><p><a href="' + SITE + '/">Back to ' + SITE_NAME + "</a></p></div></body>";
+    return new Response(page, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  }
+  const rtok = url.searchParams.get("unsub_replies");
+  if (rtok) {
+    const [uid, sig] = rtok.split(".");
+    const ok = /^[0-9a-f-]{36}$/i.test(uid || "") && !!CRON && !!sig && sig === await sign(uid);
+    if (ok) await restUpsert("/reply_mail", [{ user_id: uid, off: true, updated_at: new Date().toISOString() }]).catch(() => {});
+    const page = '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Done</title>' +
+      '<body style="font-family:Arial,sans-serif;background:#2b7f86;margin:0;padding:40px 16px"><div style="max-width:460px;margin:0 auto;background:#c0c0c0;border:2px solid #404040;padding:20px">' +
+      "<h2 style=\"margin:0 0 10px\">" + (ok ? "No more reply emails." : "That link didn't work.") + "</h2><p>" +
+      (ok ? "You won't be emailed when friends comment. You can turn this back on from the Email reminders page on the site." : "Open the site and use the Email reminders page instead.") +
       '</p><p><a href="' + SITE + '/">Back to ' + SITE_NAME + "</a></p></div></body>";
     return new Response(page, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
@@ -502,4 +634,4 @@ async function handler(req) {
 
 if (typeof Deno !== "undefined" && Deno.serve) Deno.serve(handler);
 // (exposed so the checks that ship with the site can run the same code)
-globalThis.__reminders = { due, localParts, contentFor, buildEmail, render, buildAnnounce, runAnnounce, handler, runSchedule, loadContext, dayKeyOf, addDays };
+globalThis.__reminders = { planReplies, renderReplies, runReplies, sign, due, localParts, contentFor, buildEmail, render, buildAnnounce, runAnnounce, handler, runSchedule, loadContext, dayKeyOf, addDays };

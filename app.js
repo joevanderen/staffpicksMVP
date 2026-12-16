@@ -46,7 +46,7 @@
   // ============================================================
   const KEY = "staffpicks.v2";
   function freshState() {
-    return { name: "", deviceId: "", joinedDay: "", lateSeen: 0, revealed: {}, dismissed: {}, saved: {}, savesSynced: false, accountId: "", pendingInvite: "", commentsSeen: 0, photoNudgeDismissed: false, inviteHideUntil: 0, demoOffset: 0 };
+    return { name: "", deviceId: "", joinedDay: "", lateSeen: 0, revealed: {}, dismissed: {}, saved: {}, savesSynced: false, accountId: "", pendingInvite: "", commentsSeen: 0, photoNudgeDismissed: false, inviteHideUntil: 0, skipsSynced: false, demoOffset: 0 };
   }
   function loadState() {
     try { return Object.assign(freshState(), JSON.parse(localStorage.getItem(KEY) || "{}")); }
@@ -152,6 +152,10 @@
       clearPhotos: () => rpc_("clear_my_photos"),
       adminClearPhotos: (id) => rpc_("admin_clear_photos", { p_user: id }),
       getReminders: () => req("/reminder_prefs?select=pref,hour,tz&limit=1").then((r) => (r && r[0]) || null),
+      getReplyEmails: () => req("/reply_mail?select=off&limit=1").then((r) => !(r && r[0] && r[0].off)),
+      setReplyEmails: (on) => rpc_("set_reply_emails", { p_on: !!on }),
+      listSkips: () => req("/inbox_skips?select=day&limit=500"),
+      skipDays: (days) => rpc_("skip_days", { p_days: days }),
       setReminders: (pref, hour, tz) => rpc_("set_reminders", { p_pref: pref, p_hour: hour, p_tz: tz }),
       // asks the email function to send this member one email right now
       async sendTestReminder() {
@@ -405,6 +409,7 @@
     syncSaves();
     await loadQuestions();
     await loadPhotos();
+    await loadSkips();
   }
   // Member questions: closes finished votes, opens the next one, then reads what this member may see.
   async function loadQuestions(skipRound) {
@@ -1096,7 +1101,7 @@
       const kids = [
         el("p", { class: "note", text: open ? "Answer this one too" : answerTeaser(others.length) }), f,
         el("div", { class: "row center" }, el("button", { class: "linklike", type: "button", text: "Not now, skip this day",
-          onclick: () => { state.dismissed[day] = true; saveState(); go("inbox"); } }))
+          onclick: () => { skipDays([day]); go("inbox"); } }))
       ];
       m.append(panel("Your answer", ...kids));
       return;
@@ -1125,10 +1130,34 @@
   }
 
   // ----- inbox -----
+  // Skipped days are remembered on this device and, when logged in, on the account, so they stay skipped everywhere.
+  function skipDays(days) {
+    for (const d of days) state.dismissed[d] = true;
+    saveState();
+    if (REMOTE && me && days.length) store.skipDays(days).catch(() => { state.skipsSynced = false; saveState(); });
+  }
+  async function loadSkips() {
+    if (!(REMOTE && me)) return;
+    try {
+      const rows = await store.listSkips();
+      for (const r of rows || []) state.dismissed[String(r.day).slice(0, 10)] = true;
+      if (!state.skipsSynced) {   // skips made on this device before they were saved online are sent up once
+        const mineOnly = Object.keys(state.dismissed).filter((d) => !(rows || []).some((r) => String(r.day).slice(0, 10) === d));
+        for (let i = 0; i < mineOnly.length; i += 100) await store.skipDays(mineOnly.slice(i, i + 100));
+        state.skipsSynced = true;
+      }
+      saveState();
+    } catch { /* try again on the next load */ }
+  }
+
+  // The Inbox only holds the last week, so a long break doesn't pile up a guilt trip.
+  const INBOX_DAYS = 7;
   function inboxDays() {
     const today = todayKey();
+    const from = addDays(today, -INBOX_DAYS);
+    const start = (state.joinedDay || today) > from ? (state.joinedDay || today) : from;
     return Object.keys(promptsByDay)
-      .filter((d) => d < today && d >= (state.joinedDay || today) && !mine[d] && !state.dismissed[d])
+      .filter((d) => d < today && d >= start && !mine[d] && !state.dismissed[d])
       .sort().reverse();
   }
 
@@ -1137,12 +1166,12 @@
     const days = inboxDays();
     const body = [];
     if (!days.length) {
-      body.push(el("p", { class: "empty", text: "Inbox zero. Nothing waiting for you." }));
+      body.push(el("p", { class: "empty", text: "Inbox zero. Nothing waiting for you." }), el("p", { class: "hint", text: "Older days are always in Past days on the left, if you ever want them." }));
     } else {
       body.push(el("div", { class: "mail-tools" },
-        el("span", { class: "hint", text: "Answer what you like, then skip the rest." }),
-        el("button", { class: "btn small", type: "button", text: "Skip the rest",
-          onclick: () => { for (const d of days) state.dismissed[d] = true; saveState(); renderSidebar(); renderInbox(); } })));
+        el("span", { class: "hint", text: "Days from the last week you haven't answered. Answer what you like, or skip them all." }),
+        el("button", { class: "btn small", type: "button", text: "Skip all",
+          onclick: () => { skipDays(days); renderSidebar(); renderInbox(); } })));
       for (const d of days) {
         const r = promptsByDay[d];
         body.push(el("div", { class: "mail-row" },
@@ -1150,7 +1179,7 @@
           el("span", { class: "t" }, r.short_title, el("small", { text: r.prompt })),
           el("a", { class: "btn small", href: "#day=" + d, text: "Answer" }),
           el("button", { class: "btn small", type: "button", "aria-label": "Dismiss", text: "✕",
-            onclick: () => { state.dismissed[d] = true; saveState(); renderSidebar(); renderInbox(); } })));
+            onclick: () => { skipDays([d]); renderSidebar(); renderInbox(); } })));
       }
     }
     m.append(panel("Inbox" + (days.length ? " (" + days.length + ")" : ""), ...body));
@@ -1174,14 +1203,14 @@
   function renderLate() {
     const m = main(); m.textContent = "";
     const items = lateItems();
-    const body = [el("p", { class: "hint", text: "New answers to days you've already answered." })];
-    if (!items.length) body.push(el("p", { class: "empty", text: "No late arrivals yet." }));
+    const body = [el("p", { class: "hint", text: "Friends who answered a day after you did. These are answers that arrived after you posted yours." })];
+    if (!items.length) body.push(el("p", { class: "empty", text: "Nothing new yet. When a friend answers a day you already answered, it shows up here." }));
     for (const p of items) {
       const r = promptsByDay[p.day] || {};
       const heading = el("a", { href: "#day=" + p.day, text: fmtDay(p.day, { weekday: "short", month: "short", day: "numeric" }) + " · " + (r.short_title || "") });
       body.push(makeCard(p, { heading }));
     }
-    m.append(panel("Late to the Party", ...body));
+    m.append(panel("New answers", ...body));
     state.lateSeen = nowMs(); saveState();
     renderSidebar();
   }
@@ -1831,6 +1860,25 @@
     });
     body.append(el("div", { class: "reactions" }, ...btns), whenRow, el("div", { class: "row", style: "margin-top:12px" }, save, test), msg);
     paint();
+
+    // Reply emails: on unless switched off. Saves as soon as it's tapped.
+    const rbox = el("div", { style: "margin-top:22px;padding-top:14px;border-top:1px solid #808080" });
+    body.append(rbox);
+    rbox.append(el("h3", { text: "When friends comment on your answers" }),
+      el("p", { text: "You get a short email when someone comments on one of your answers. Several comments close together arrive in one email, never more than one every few hours, and never at night. Reactions can come along in the same email." }));
+    let replyOn = true;
+    try { replyOn = await store.getReplyEmails(); } catch { replyOn = true; }
+    const rmsg = el("p", { class: "hint", role: "status" });
+    const rbtn = el("button", { class: "rbtn", type: "button", "aria-pressed": String(replyOn) });
+    const paintR = () => { rbtn.setAttribute("aria-pressed", String(replyOn)); rbtn.textContent = replyOn ? "On" : "Off"; };
+    rbtn.addEventListener("click", async () => {
+      const next = !replyOn; rbtn.disabled = true; rmsg.className = "hint"; rmsg.textContent = "Saving...";
+      try { await store.setReplyEmails(next); replyOn = next; rmsg.textContent = replyOn ? "Saved. You'll get comment emails." : "Saved. No comment emails."; }
+      catch (ex) { if (ex && ex.sessionEnded) return; rmsg.className = "err"; rmsg.textContent = "Couldn't save that. Try again in a moment."; }
+      rbtn.disabled = false; paintR();
+    });
+    paintR();
+    rbox.append(el("div", { class: "reactions" }, rbtn), rmsg);
   }
 
   // A ready-to-send message for an invite link; opens the phone's share sheet, or WhatsApp on a computer.
@@ -1977,7 +2025,7 @@
 
     const item = (href, label, { active, unread, sub, badge } = {}) => {
       const a = el("a", { class: "nav" + (active ? " active" : "") + (unread ? " unread" : ""), href: "#" + href }, label);
-      if (badge) a.append(el("span", { class: "badge", text: String(badge) }));
+      if (badge) a.append(el("span", { class: "badge", text: badge > 9 ? "9+" : String(badge) }));
       if (sub) a.append(el("small", { text: sub }));
       a.addEventListener("click", () => side.classList.remove("open"));
       return a;
@@ -1988,7 +2036,7 @@
       item("day=" + today, "Today", { active: route.view === "day" && route.day === today,
         sub: todayRow && state.revealed[today] ? todayRow.short_title : "??? open to reveal" }),
       item("inbox", "Inbox", { active: route.view === "inbox", unread: inbox > 0, badge: inbox || 0 }),
-      item("late", "Late to the Party", { active: route.view === "late", unread: late > 0, badge: late || 0 }),
+      item("late", "New answers", { active: route.view === "late", unread: late > 0, badge: late || 0 }),
       item("list", "My list", { active: route.view === "list", badge: saved || 0 }));
     if (me) {
       side.append(
@@ -2184,7 +2232,7 @@
     profileChecked = true;
     if (!me) return;
     if (state.accountId !== me.id) {
-      if (state.accountId) { state.saved = {}; state.dismissed = {}; state.joinedDay = ""; }
+      if (state.accountId) { state.saved = {}; state.dismissed = {}; state.skipsSynced = false; state.joinedDay = ""; }
       state.accountId = me.id; state.savesSynced = false; state.commentsSeen = nowMs();
     }
     if (!state.joinedDay) state.joinedDay = dayKeyOf(Date.parse(me.created_at) || nowMs());
@@ -2355,7 +2403,7 @@
     $("#rename").addEventListener("click", () => {
       if (me || Auth.session()) {
         Auth.signOut();
-        state.name = ""; state.saved = {}; state.dismissed = {}; state.joinedDay = ""; state.savesSynced = false; state.accountId = ""; state.commentsSeen = 0;
+        state.name = ""; state.saved = {}; state.dismissed = {}; state.skipsSynced = false; state.joinedDay = ""; state.savesSynced = false; state.accountId = ""; state.commentsSeen = 0;
         saveState(); clearDrafts();
         location.hash = ""; location.reload();
         return;
