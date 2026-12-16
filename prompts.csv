@@ -53,6 +53,22 @@ P051,Music,"Your girlfriend/boyfriend just broke up with you, what song or album
 P052,Music,"Shit. You just found out you failed your final exam, you are on a full subway, there is someone yelling at you in a foreign language. You haven't eaten in 10 hours. What album or song do you play to calm down?",Bad day on the subway,1,no,ready
 P053,Music,"You traveled 10 years in the past, what song are you excited to hear at the party?","Party song, 10 years ago",1,no,ready
 P054,Music,What is your favorite song or album that no one has ever heard of?,Hidden gem,1,no,ready
+P201,General,What star sign are you? Does it mean anything to you?,Star sign,1,no,ready
+P202,Memories,What is the best party you have been to?,Best party,1,no,ready
+P203,Music,Is there a concert that disappointed you?,Disappointing concert,1,no,ready
+P204,General,What information would make your life easier if you didn't know it? Are you happy you know it anyway?,Better not to know,1,no,ready
+P205,General,Who is the coolest woman/man out there?,Coolest person,1,no,ready
+P206,General,"If you were forced to trade your living situation with someone, who would it be? (You have the same personality, you just have to enter someone else's life.)",Trade lives,1,no,ready
+P207,Cinema,"If you were imprisoned and tortured by the US Government, what movie would they put on repeat to get you to talk?",Movie on repeat,1,no,ready
+P208,General,What does the world look like in 5 years?,World in 5 years,1,no,ready
+P209,Travel,Where would you go to be alone for a month and write your novel/album?,Month alone to create,1,no,ready
+P210,General,What are you afraid of?,Afraid of,1,no,ready
+P211,Television,Is there a huge TV show that you have refused to watch? Why?,Refused to watch,1,no,ready
+P212,Television,What series are you excited to rewatch?,Excited to rewatch,1,no,ready
+P213,Cinema,What is a lesser known movie that you would recommend?,Lesser known movie,1,no,ready
+P214,Games & Sports,What sport would you be the most likely to qualify for the Olympics in?,Olympic sport,1,no,ready
+P215,Travel,What country should you have been in? (Would it make your life better/easier? Are you spiritually/culturally connected to it?),Country I belong in,1,no,ready
+P216,Outdoors,"If AI takes all of the jobs and you must find a place to live off the land cheaply, where do you go?",Live off the land,1,no,ready
 F01,Fake,What is the most trustworthy kind of sandwich?,,11,,animation only
 F02,Fake,Which cloud would you vote for?,,11,,animation only
 F03,Fake,What is your favorite thing to say to a pigeon?,,11,,animation only
