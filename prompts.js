@@ -424,6 +424,134 @@ window.PROMPTS = {
    "title": "Hidden gem",
    "weight": 1,
    "repeatable": false
+  },
+  {
+   "id": "P201",
+   "category": "General",
+   "prompt": "What star sign are you? Does it mean anything to you?",
+   "title": "Star sign",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P202",
+   "category": "Memories",
+   "prompt": "What is the best party you have been to?",
+   "title": "Best party",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P203",
+   "category": "Music",
+   "prompt": "Is there a concert that disappointed you?",
+   "title": "Disappointing concert",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P204",
+   "category": "General",
+   "prompt": "What information would make your life easier if you didn't know it? Are you happy you know it anyway?",
+   "title": "Better not to know",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P205",
+   "category": "General",
+   "prompt": "Who is the coolest woman/man out there?",
+   "title": "Coolest person",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P206",
+   "category": "General",
+   "prompt": "If you were forced to trade your living situation with someone, who would it be? (You have the same personality, you just have to enter someone else's life.)",
+   "title": "Trade lives",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P207",
+   "category": "Cinema",
+   "prompt": "If you were imprisoned and tortured by the US Government, what movie would they put on repeat to get you to talk?",
+   "title": "Movie on repeat",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P208",
+   "category": "General",
+   "prompt": "What does the world look like in 5 years?",
+   "title": "World in 5 years",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P209",
+   "category": "Travel",
+   "prompt": "Where would you go to be alone for a month and write your novel/album?",
+   "title": "Month alone to create",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P210",
+   "category": "General",
+   "prompt": "What are you afraid of?",
+   "title": "Afraid of",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P211",
+   "category": "Television",
+   "prompt": "Is there a huge TV show that you have refused to watch? Why?",
+   "title": "Refused to watch",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P212",
+   "category": "Television",
+   "prompt": "What series are you excited to rewatch?",
+   "title": "Excited to rewatch",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P213",
+   "category": "Cinema",
+   "prompt": "What is a lesser known movie that you would recommend?",
+   "title": "Lesser known movie",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P214",
+   "category": "Games & Sports",
+   "prompt": "What sport would you be the most likely to qualify for the Olympics in?",
+   "title": "Olympic sport",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P215",
+   "category": "Travel",
+   "prompt": "What country should you have been in? (Would it make your life better/easier? Are you spiritually/culturally connected to it?)",
+   "title": "Country I belong in",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P216",
+   "category": "Outdoors",
+   "prompt": "If AI takes all of the jobs and you must find a place to live off the land cheaply, where do you go?",
+   "title": "Live off the land",
+   "weight": 1,
+   "repeatable": false
   }
  ],
  "fake": [
