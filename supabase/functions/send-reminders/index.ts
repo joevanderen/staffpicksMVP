@@ -466,7 +466,7 @@ const REPLY_WAIT_MIN = 10;          // wait a little so a burst of comments beco
 const REPLY_GAP_HOURS = 3;          // at most one reply email per person every few hours
 const REPLY_QUIET = (h) => h >= 23 || h < 7;   // never between 11 PM and 7 AM in their time
 
-function renderReplies(name, groups, links) {
+function renderReplies(name, groups, links, requests = []) {
   const nComments = groups.reduce((n, g) => n + g.comments.length, 0);
   const nReact = groups.reduce((n, g) => n + g.reactions, 0);
   const who = [...new Set(groups.flatMap((g) => g.comments.map((c) => c.author_name)))];
@@ -490,6 +490,11 @@ function renderReplies(name, groups, links) {
     parts.push('<div style="' + S.card + 'margin-top:8px;">' + inner + "</div>");
   }
   if (groups.length > 5) { parts.push('<div style="' + S.meta + 'padding-top:8px;">and comments on ' + (groups.length - 5) + " more answers</div>"); text.push("and comments on " + (groups.length - 5) + " more answers", ""); }
+  if (requests.length) {
+    const rn = requests.length <= 2 ? requests.join(" and ") : requests.slice(0, 2).join(", ") + " and " + (requests.length - 2) + " more";
+    parts.push('<div style="' + S.card + 'margin-top:8px;"><div style="' + S.cap + '"><b>' + esc(rn) + "</b> " + (requests.length === 1 ? "wants" : "want") + ' to be your friend. <a href="' + esc(links.site + "#friends") + '">Answer</a></div></div>');
+    text.push(rn + " " + (requests.length === 1 ? "wants" : "want") + " to be your friend: " + links.site + "#friends", "");
+  }
   parts.push('<div style="padding-top:14px;"><a href="' + esc(links.site + "#comments") + '" style="' + S.go + '">Read and reply &rarr;</a></div>');
   text.push("Read and reply: " + links.site + "#comments");
   const foot = "You get this when friends comment on your answers.<br>" +
@@ -502,6 +507,7 @@ function renderReplies(name, groups, links) {
 // Pure planning step (also used by the checks): who gets a reply email right now, and what goes in it.
 function planReplies(now, data) {
   const { profiles, posts, comments, reactions, replyRows, prefTz } = data;
+  const requests = data.requests || [];
   const cutoff = now.getTime() - REPLY_WAIT_MIN * 60e3;
   const postById = {}; for (const p of posts) postById[p.id] = p;
   const byOwner = {};
@@ -529,7 +535,10 @@ function planReplies(now, data) {
       const g = groups[r.post_id];
       if (g && Date.parse(r.created_at) > cursor && Date.parse(r.created_at) <= cutoff) g.reactions++;
     }
-    out.push({ userId: uid, cursorTo: new Date(cutoff).toISOString(), groups: Object.values(groups) });
+    // Friend requests only ride along in an email that already has a comment; they never trigger one.
+    const asked = requests.filter((r) => r.to_id === uid && !r.declined && Date.parse(r.created_at) > cursor && Date.parse(r.created_at) <= cutoff && profiles[r.from_id] && !profiles[r.from_id].blocked)
+      .map((r) => profiles[r.from_id].display_name || profiles[r.from_id].username);
+    out.push({ userId: uid, cursorTo: new Date(cutoff).toISOString(), groups: Object.values(groups), requests: asked });
   }
   return out;
 }
@@ -542,21 +551,22 @@ async function runReplies(now, emails, ctxProfiles) {
   const ids = [...new Set(comments.map((c) => c.post_id))];
   const posts = [];
   for (let i = 0; i < ids.length; i += 100) posts.push(...await rest("/posts?select=id,user_id,title&hidden=eq.false&id=in.(" + ids.slice(i, i + 100).join(",") + ")"));
-  const [reactions, rows, prefs] = await Promise.all([
+  const [reactions, rows, prefs, requests] = await Promise.all([
     rest("/reactions?select=post_id,created_at&created_at=gte." + sinceIso + "&limit=20000"),
     rest("/reply_mail?select=user_id,off,last_sent_at&limit=3000").catch(() => []),
-    rest("/reminder_prefs?select=user_id,tz&limit=3000").catch(() => [])
+    rest("/reminder_prefs?select=user_id,tz&limit=3000").catch(() => []),
+    rest("/friend_requests?select=from_id,to_id,declined,created_at&declined=eq.false&created_at=gte." + sinceIso + "&limit=3000").catch(() => [])
   ]);
   const replyRows = {}; for (const r of rows) replyRows[r.user_id] = r;
   const prefTz = {}; for (const r of prefs) prefTz[r.user_id] = r.tz;
-  const plan = planReplies(now, { profiles: ctxProfiles, posts, comments, reactions, replyRows, prefTz });
+  const plan = planReplies(now, { profiles: ctxProfiles, posts, comments, reactions, replyRows, prefTz, requests });
   result.due = plan.length;
   for (const item of plan) {
     const to = emails[item.userId];
     if (!to) continue;
     const links = { site: SITE + "/", manage: SITE + "/#reminders", unsub: SB + "/functions/v1/send-reminders?unsub_replies=" + item.userId + "." + await sign(item.userId) };
     try {
-      await sendMail(to, renderReplies(null, item.groups, links));
+      await sendMail(to, renderReplies(null, item.groups, links, item.requests || []));
       await restUpsert("/reply_mail", [{ user_id: item.userId, last_sent_at: item.cursorTo }]);
       result.sent++;
     } catch (ex) { result.failed.push(String(ex.message || ex).slice(0, 160)); }
