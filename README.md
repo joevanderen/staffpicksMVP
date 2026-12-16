@@ -8,9 +8,9 @@ Unzip the folder, then double-click `index.html`. It starts in **demo mode**: ev
 ## How a day works
 - A day starts at **6:00 AM Buenos Aires time** (09:00 UTC).
 - You must answer **today's** question before you can see anything else. Reveal it, answer it, and the feed, archive and inbox unlock.
-- Days you skipped sit in your **Inbox**. Answer what you like, "Skip the rest" clears the rest. New people start with an empty inbox.
+- Days you skipped sit in your **Inbox** (the last 7 days only). Answer what you like, **Skip all** clears the rest, and skips are saved to your account. New people start with an empty inbox.
 - **New members** can read the last 7 days of answers during their first 7 days (read-only, with "Answer this one too"). Older days stay locked until answered, and show how many people answered.
-- **Late to the Party** shows new answers on old days you already answered.
+- **New answers** (used to be "Late to the Party") shows answers friends posted after you, on days you already answered.
 - Each day's question is chosen once (equal chance for every prompt, no repeats until the list runs out, never the same category within 3 days, and categories that haven't come up for a while are favored) and then frozen, so editing the list never changes past days.
 
 ## The prompt list (master document)
@@ -161,3 +161,13 @@ Running step 3 twice is safe: people already logged in `announcements_sent` are 
 
 ## Update 11a: welcome pass, invites, question picker
 No SQL needed. Just merge. `prompts-draft.csv` holds 54 drafted questions with status `draft`, so nothing goes live. Change the ones you want to `ready`, move their rows into `prompts.csv`, and send it back to regenerate `prompts.js`.
+
+## Update 11: reply emails, calmer Inbox
+Three steps, in this order:
+1. Run `supabase-update-11.sql` in the SQL Editor (creates `reply_mail` and `inbox_skips`; today's members start fresh, so old comments never trigger an email).
+2. Deploy the new `supabase/functions/send-reminders/index.ts` (same function, Verify JWT still off). No new secrets. The hourly schedule you already have now also sends reply emails.
+3. Merge the PR.
+
+**Reply emails:** when friends comment on your answers, you get one small email. On by default; switch off on the Email reminders page, or with the one-click link in any email. Comments wait 10 minutes so a burst becomes one email; at most one email per person every 3 hours; nothing between 11 PM and 7 AM in the person's time (their reminder time zone, else Buenos Aires). Reactions only appear inside an email that already has a comment. Check it by looking at the hourly run's response in `net._http_response`: it now has a `replies` part with `due`, `sent` and `failed`.
+
+**Inbox:** shows the last 7 days (older days stay in Past days), the badge stops at 9+, **Skip all** sits at the top, and skipped days follow your account to other devices. **New answers** is the new name for Late to the Party, with a line explaining what it is.
