@@ -103,6 +103,11 @@ label.field em { font-weight: normal; color: #555; font-style: normal; margin-le
 .nav.unread { font-weight: bold; }
 .nav small { display: block; font-weight: normal; font-family: var(--type); font-size: 11px; opacity: .8; }
 .nav .badge { float: right; background: var(--red); color: #fff; border-radius: 9px; padding: 0 7px; font-size: 11px; font-weight: bold; }
+/* invites made easier to spot */
+.nav.invite { background: #fff3c4; border: 1px solid #c9b84a; }
+.nav.invite:hover { background: #ffeb99; }
+.nav.invite.active { background: var(--navy); border-color: var(--navy); }
+.invite-nudge .row { align-items: center; gap: 14px; }
 .side h4 { font-family: var(--type); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; margin: 14px 4px 4px; color: #555; border-bottom: 1px dashed #aaa; padding-bottom: 2px; }
 .side details { margin-top: 4px; }
 .side summary { cursor: pointer; padding: 4px 6px; font-weight: bold; font-size: 13px; }
@@ -325,9 +330,3 @@ select { font: inherit; padding: 3px 6px; background: #fff; border: 2px solid; b
 .slot-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 0; }
 .slot-info small { color: #555; font-size: 12px; }
 .slot-info .row { margin-top: 4px; flex-wrap: wrap; }
-
-/* invites made easier to spot */
-.nav.invite { background: #fff3c4; border: 1px solid #c9b84a; }
-.nav.invite:hover { background: #ffeb99; }
-.nav.invite.active { background: var(--navy); border-color: var(--navy); }
-.invite-nudge .row { align-items: center; gap: 14px; }
