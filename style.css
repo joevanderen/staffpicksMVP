@@ -325,3 +325,9 @@ select { font: inherit; padding: 3px 6px; background: #fff; border: 2px solid; b
 .slot-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 0; }
 .slot-info small { color: #555; font-size: 12px; }
 .slot-info .row { margin-top: 4px; flex-wrap: wrap; }
+
+/* invites made easier to spot */
+.nav.invite { background: #fff3c4; border: 1px solid #c9b84a; }
+.nav.invite:hover { background: #ffeb99; }
+.nav.invite.active { background: var(--navy); border-color: var(--navy); }
+.invite-nudge .row { align-items: center; gap: 14px; }

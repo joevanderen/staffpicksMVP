@@ -9,8 +9,9 @@ Unzip the folder, then double-click `index.html`. It starts in **demo mode**: ev
 - A day starts at **6:00 AM Buenos Aires time** (09:00 UTC).
 - You must answer **today's** question before you can see anything else. Reveal it, answer it, and the feed, archive and inbox unlock.
 - Days you skipped sit in your **Inbox**. Answer what you like, "Skip the rest" clears the rest. New people start with an empty inbox.
+- **New members** can read the last 7 days of answers during their first 7 days (read-only, with "Answer this one too"). Older days stay locked until answered, and show how many people answered.
 - **Late to the Party** shows new answers on old days you already answered.
-- Each day's question is chosen once (equal chance for every prompt, no repeats until the list runs out, never the same category two days in a row) and then frozen, so editing the list never changes past days.
+- Each day's question is chosen once (equal chance for every prompt, no repeats until the list runs out, never the same category within 3 days, and categories that haven't come up for a while are favored) and then frozen, so editing the list never changes past days.
 
 ## The prompt list (master document)
 `prompts.csv` holds every prompt: real ones, plus 40 fake ones that only appear in the reveal animation. Edit it in Google Sheets or Excel, then send it back to me and I'll regenerate `prompts.js` (the file the site actually reads). Columns:
@@ -151,3 +152,6 @@ select id, status_code, content::text from net._http_response order by created d
 ```
 
 Running step 3 twice is safe: people already logged in `announcements_sent` are skipped, and anyone whose send failed is retried. For a different announcement later, change the words and the `tag` in `ANNOUNCE`.
+
+## Update 11a: welcome pass, invites, question picker
+No SQL needed. Just merge. `prompts-draft.csv` holds 54 drafted questions with status `draft`, so nothing goes live. Change the ones you want to `ready`, move their rows into `prompts.csv`, and send it back to regenerate `prompts.js`.
