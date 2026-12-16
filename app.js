@@ -46,7 +46,7 @@
   // ============================================================
   const KEY = "staffpicks.v2";
   function freshState() {
-    return { name: "", deviceId: "", joinedDay: "", lateSeen: 0, revealed: {}, dismissed: {}, saved: {}, savesSynced: false, accountId: "", pendingInvite: "", commentsSeen: 0, photoNudgeDismissed: false, demoOffset: 0 };
+    return { name: "", deviceId: "", joinedDay: "", lateSeen: 0, revealed: {}, dismissed: {}, saved: {}, savesSynced: false, accountId: "", pendingInvite: "", commentsSeen: 0, photoNudgeDismissed: false, inviteHideUntil: 0, demoOffset: 0 };
   }
   function loadState() {
     try { return Object.assign(freshState(), JSON.parse(localStorage.getItem(KEY) || "{}")); }
@@ -158,6 +158,9 @@
         const r = await authed(cfg.SUPABASE_URL.replace(/\/$/, "") + "/functions/v1", "/send-reminders", { method: "POST", body: JSON.stringify({ test: true }) });
         return r.json();
       },
+      sendFeedback: (kind, message, device) => rpc_("send_feedback", { p_kind: kind, p_message: message, p_device: device }),
+      listFeedback: () => req("/feedback?select=id,user_id,kind,message,device,created_at,done&order=created_at.desc&limit=300"),
+      setFeedbackDone: (id, done) => req("/feedback?id=eq." + encodeURIComponent(id), { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ done }) }),
       getProfile: (id) => req("/profiles?select=*&id=eq." + encodeURIComponent(id)).then((r) => (r && r[0]) || null),
       listInvites: (id) => req("/invites?select=*&created_by=eq." + encodeURIComponent(id) + "&order=created_at.desc"),
       setHidden: (postId, hidden) => req("/posts?id=eq." + encodeURIComponent(postId), { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ hidden }) }),
@@ -453,13 +456,28 @@
     let pool = eligible.filter((p) => !used.has(p.id));
     if (!pool.length) pool = eligible.filter((p) => p.repeatable);
     if (!pool.length) pool = eligible;
-    const prev = promptsByDay[addDays(day, -1)];
-    if (prev) {
-      const varied = pool.filter((p) => p.category !== prev.category);
-      if (varied.length) pool = varied;
+    // How recently each category came up (looking back two weeks).
+    const seen = {};
+    for (let i = 1; i <= 14; i++) {
+      const r = promptsByDay[addDays(day, -i)];
+      if (!r) continue;
+      const c = (seen[r.category] = seen[r.category] || { since: i, n: 0 });
+      c.n++;
     }
+    // Skip any category used in the last 3 days, unless that would leave nothing to pick from.
+    const cool = pool.filter((p) => !(seen[p.category] && seen[p.category].since <= 3));
+    if (cool.length) pool = cool;
+    // Then favor categories that haven't come up for a while or have come up less often lately.
+    // Big categories (Music, General) get less of a head start per question, so small ones still come up.
+    const size = {};
+    for (const p of pool) size[p.category] = (size[p.category] || 0) + 1;
+    const weights = pool.map((p) => {
+      const c = seen[p.category];
+      const rest = c ? 1 + Math.min(c.since, 14) / 7 : 3;
+      const crowd = c ? 1 + c.n / 3 : 1;
+      return ((p.w || 11 - p.weight) * rest) / crowd / Math.sqrt(size[p.category]);
+    });
     const r = rng(hash("pick:" + day));
-    const weights = pool.map((p) => p.w || 11 - p.weight);
     let t = r() * weights.reduce((a, b) => a + b, 0);
     for (let i = 0; i < pool.length; i++) { t -= weights[i]; if (t < 0) return pool[i]; }
     return pool[pool.length - 1];
@@ -1066,14 +1084,24 @@
 
     if (!answered) {
       const f = buildAnswerForm(day);
+      const others = (postsByDay[day] || []).filter((p) => !p.hidden);
+      const open = welcomeOpen(day);
+      if (open) {
+        // New members can read the last week before answering, so the site isn't an empty door.
+        const peek = [el("p", { class: "note", text: "You're new here, so this week is open for you to read. Answer this one too if you like." })];
+        if (!others.length) peek.push(el("p", { class: "empty", text: "Nobody answered this day." }));
+        for (const p of others) peek.push(makeCard(p, { preview: true }));
+        m.append(panel("What people said · " + others.length + (others.length === 1 ? " answer" : " answers"), ...peek));
+      }
       const kids = [
-        el("p", { class: "note", text: "Answer to see what everyone said." }), f,
+        el("p", { class: "note", text: open ? "Answer this one too" : answerTeaser(others.length) }), f,
         el("div", { class: "row center" }, el("button", { class: "linklike", type: "button", text: "Not now, skip this day",
           onclick: () => { state.dismissed[day] = true; saveState(); go("inbox"); } }))
       ];
       m.append(panel("Your answer", ...kids));
       return;
     }
+    if (day === today) { const nudge = inviteNudge(); if (nudge) m.append(nudge); }
     const list = postsByDay[day] || [];
     const body = [
       el("div", { class: "tabs", role: "tablist", "aria-label": "Feed scope" },
@@ -1083,6 +1111,17 @@
     if (!list.length) body.push(el("p", { class: "empty", text: "No answers yet." }));
     for (const p of list) body.push(makeCard(p));
     m.append(panel("The shelf · " + list.length + (list.length === 1 ? " answer" : " answers"), ...body));
+  }
+
+  // New members (their first 7 days) can read the last 7 days of answers without answering each day first.
+  function welcomeOpen(day) {
+    const today = todayKey();
+    if (!state.joinedDay || day >= today) return false;
+    return today <= addDays(state.joinedDay, 6) && day >= addDays(today, -7);
+  }
+  function answerTeaser(n) {
+    if (!n) return "Answer to see what everyone said.";
+    return n + (n === 1 ? " person has" : " people have") + " answered this one. Answer to see what they said.";
   }
 
   // ----- inbox -----
@@ -1656,6 +1695,86 @@
   }
 
   // ----- invite links -----
+  // ----- feedback: tell Joe what's broken or missing -----
+  const deviceLabel = (ua) => {
+    ua = String(ua || "");
+    const os = /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+    const br = /Edg\//.test(ua) ? "Edge" : /(Chrome|CriOS)\//.test(ua) ? "Chrome" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "";
+    return [os, br].filter(Boolean).join(" ");
+  };
+  async function renderFeedback() {
+    const m = main(); m.textContent = "";
+    const body = el("div", {});
+    m.append(panel("Tell me what's broken or missing", body));
+    const kinds = [["bug", "Something's broken"], ["idea", "I have an idea"], ["other", "Something else"]];
+    const kindLabel = Object.fromEntries(kinds);
+    let kind = "idea";
+    const btns = kinds.map(([val, label]) => el("button", { class: "rbtn", type: "button", "aria-pressed": "false", text: label, onclick: () => { kind = val; paint(); } }));
+    const box = el("textarea", { rows: "5", maxlength: "1000", placeholder: "What happened, or what would make this better? Small things count.", "aria-label": "Your message", style: "margin-top:8px" });
+    const left = el("span", { class: "hint" });
+    const msg = el("p", { class: "hint", role: "status" });
+    const send = el("button", { class: "btn", type: "button", text: "Send it" });
+    const list = el("div", { class: "fb-list" });
+    function paint() {
+      btns.forEach((b, i) => b.setAttribute("aria-pressed", String(kind === kinds[i][0])));
+      left.textContent = (1000 - box.value.length) + " characters left";
+    }
+    box.addEventListener("input", paint);
+
+    async function loadList() {
+      let rows = [];
+      try { rows = await store.listFeedback(); }
+      catch (ex) { if (ex && ex.sessionEnded) return; list.textContent = ""; return; }
+      list.textContent = "";
+      const admin = isAdmin();
+      const shown = admin ? rows : rows.filter((r) => r.user_id === me.id);
+      if (!shown.length) return;
+      const open = shown.filter((r) => !r.done).length;
+      list.append(el("h3", { class: "fb-head", text: admin ? "Everything people have sent (" + open + " not done)" : "What you've sent" }));
+      for (const r of shown) {
+        const who = admin ? ((profilesById[r.user_id] && profilesById[r.user_id].display_name) || "Someone") + " · " : "";
+        const when = new Date(r.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+        const dev = admin ? deviceLabel(r.device) : "";
+        const row = el("div", { class: "fb" + (r.done ? " done" : "") },
+          el("p", { class: "hint", text: who + (kindLabel[r.kind] || "Something else") + " · " + when + (dev ? " · " + dev : "") }),
+          el("p", { class: "fb-text", text: r.message }));
+        if (admin) {
+          const b = el("button", { class: "rbtn", type: "button", text: r.done ? "Mark not done" : "Mark done" });
+          b.addEventListener("click", async () => {
+            b.disabled = true;
+            try { await store.setFeedbackDone(r.id, !r.done); } catch (ex) { if (ex && ex.sessionEnded) return; }
+            loadList();
+          });
+          row.append(b);
+        }
+        list.append(row);
+      }
+    }
+
+    send.addEventListener("click", async () => {
+      const text = box.value.trim();
+      if (!text) { msg.className = "err"; msg.textContent = "Write a line or two first."; return; }
+      send.disabled = true; msg.className = "hint"; msg.textContent = "Sending...";
+      try {
+        await store.sendFeedback(kind, text, (navigator.userAgent || "").slice(0, 200));
+        box.value = ""; paint(); msg.textContent = "Thanks, that got to me.";
+        loadList();
+      } catch (ex) {
+        if (ex && ex.sessionEnded) return;
+        msg.className = "err";
+        msg.textContent = /too_many/.test(String(ex && ex.message)) ? "That's a few in a row. Try again in a little while."
+          : /does not exist|404|PGRST20/.test(String(ex && ex.message)) ? "The feedback box isn't switched on yet." : "Couldn't send that. Try again in a moment.";
+      }
+      send.disabled = false;
+    });
+
+    body.append(
+      el("p", { text: "Found a bug, got confused, or have an idea? Tell me here. I read every one." }),
+      el("p", { class: "hint", style: "margin-bottom:10px", text: "Only the site admin can see these. Say so if you'd like a reply." }),
+      el("div", { class: "reactions" }, ...btns), box, el("div", { class: "row", style: "margin-top:8px" }, send, left), msg, list);
+    paint(); loadList();
+  }
+
   // ----- email reminders: Never / every day / once a week -----
   const hourLabel = (h) => (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? " AM" : " PM");
   async function renderReminders() {
@@ -1714,6 +1833,34 @@
     paint();
   }
 
+  // A ready-to-send message for an invite link; opens the phone's share sheet, or WhatsApp on a computer.
+  function inviteText(url) {
+    return "Join me on " + (cfg.SITE_NAME || "The Algorhythm") + ": one question a day, answered by friends. Here's your invite: " + url;
+  }
+  async function shareInvite(url, note) {
+    const text = inviteText(url);
+    if (navigator.share) {
+      try { await navigator.share({ title: cfg.SITE_NAME || "The Algorhythm", text }); return; }
+      catch (ex) { if (ex && ex.name === "AbortError") return; }
+    }
+    window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+    if (note) note.textContent = "";
+  }
+
+  // After you answer today, a small nudge to bring someone in. Hidden for a week once dismissed.
+  function inviteNudge() {
+    if (!me || nowMs() < (state.inviteHideUntil || 0)) return null;
+    const box = el("section", { class: "win invite-nudge" },
+      el("div", { class: "win-body" },
+        el("p", { class: "sentence", text: "Know someone who'd love this?" }),
+        el("p", { text: "It's better with more friends answering. Make a link in a few seconds." }),
+        el("div", { class: "row" },
+          el("a", { class: "btn", href: "#invites", text: "Invite a friend" }),
+          el("button", { class: "linklike", type: "button", text: "Maybe later",
+            onclick: () => { state.inviteHideUntil = nowMs() + 7 * 864e5; saveState(); box.remove(); } }))));
+    return box;
+  }
+
   async function renderInvites() {
     const m = main(); m.textContent = "";
     const body = el("div", {});
@@ -1754,6 +1901,7 @@
       const copyMsg = el("span", { class: "ok" });
       body.append(el("div", { class: "mail-row" },
         el("span", { class: "t" }, url, el("small", { text: status })),
+        inv.uses_left > 0 ? el("button", { class: "btn small", type: "button", text: "Share", onclick: () => shareInvite(url, copyMsg) }) : null,
         inv.uses_left > 0 ? el("button", { class: "btn small", type: "button", text: "Copy", onclick: async () => {
           try { await navigator.clipboard.writeText(url); copyMsg.textContent = "Copied."; } catch { copyMsg.textContent = "Select and copy it by hand."; }
         } }) : null, copyMsg));
@@ -1813,6 +1961,7 @@
     if (h === "questions") return { view: "questions" };
     if (h === "photos") return { view: "photos" };
     if (h === "reminders") return { view: "reminders" };
+    if (h === "feedback") return { view: "feedback" };
     if (h === "design") return { view: "design" };
     if (h.startsWith("u=")) return { view: "profile", username: decodeURIComponent(h.slice(2)).toLowerCase() };
     return { view: "day", day: todayKey() };
@@ -1843,13 +1992,16 @@
       item("list", "My list", { active: route.view === "list", badge: saved || 0 }));
     if (me) {
       side.append(
+        item("invites", "Invite a friend", { active: route.view === "invites", sub: "bring someone in" }));
+      side.lastChild.classList.add("invite");
+      side.append(
         item("comments", "Comments", { active: route.view === "comments", unread: unseenCount() > 0, badge: unseenCount() || 0 }),
         item("questions", "Questions", { active: route.view === "questions", unread: questionsBadge() > 0, badge: questionsBadge() || 0 }),
         item("design", "Design my card", { active: route.view === "design" }),
         item("reminders", "Email reminders", { active: route.view === "reminders" }),
         item("photos", "My photos", { active: route.view === "photos", unread: !!(me.photos && !me.photos.main) }),
         item("u=" + me.username, "My profile", { active: route.view === "profile" && route.username === me.username }),
-        item("invites", "Invite a friend", { active: route.view === "invites" }));
+        item("feedback", "Send feedback", { active: route.view === "feedback" }));
     }
 
     side.append(el("h4", { text: "Past days" }));
@@ -1935,6 +2087,7 @@
     else if (route.view === "questions" && me) { renderQuestions(); refreshQuestions(); }
     else if (route.view === "photos" && me) renderPhotos();
     else if (route.view === "reminders" && me) renderReminders();
+    else if (route.view === "feedback" && me) renderFeedback();
     else if (route.view === "design" && me) renderDesigner();
     else renderDay(route.view === "day" ? route.day : todayKey());
     window.scrollTo({ top: 0 });

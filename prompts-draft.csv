@@ -1,0 +1,55 @@
+id,category,prompt,short_title,weight,repeatable,status
+P101,Cinema,What movie do you rewatch when you need to feel better?,Comfort movie,1,yes,draft
+P102,Cinema,What is a movie everyone loves that you just don't get?,Overrated movie,1,no,draft
+P103,Cinema,What movie made you cry in public?,Cried in public,1,no,draft
+P104,Cinema,What is the best movie to watch with your parents?,Movie with parents,1,no,draft
+P105,Cinema,What is a great movie almost nobody has seen?,Hidden gem movie,1,no,draft
+P106,Cinema,You can only bring one movie to a long flight. What is it?,Long-flight movie,1,no,draft
+P107,Television,What show are you embarrassed to love?,Guilty-pleasure show,1,no,draft
+P108,Television,What is the best finale of any show?,Best finale,1,no,draft
+P109,Television,What show do you wish you could watch again for the first time?,Wish I could rewatch fresh,1,no,draft
+P110,Television,What show would you recommend to someone who says they don't like TV?,Show for non-TV people,1,no,draft
+P111,Television,What are you watching right now?,Watching right now,1,yes,draft
+P112,Food,What is the best thing you have eaten while traveling?,Best travel bite,1,no,draft
+P113,Food,What is the one dish you would want at your last meal?,Last meal,1,no,draft
+P114,Food,What is the best thing to eat for breakfast?,Best breakfast,1,no,draft
+P115,Food,What is the best snack in the world?,Best snack,1,no,draft
+P116,Food,What is a food you hated as a kid and love now?,"Hated, now love",1,no,draft
+P117,Food,What would you cook to impress someone?,Impress-them meal,1,no,draft
+P118,Literature,What book changed how you see something?,Book that changed me,1,no,draft
+P119,Literature,What book have you recommended the most?,Most-recommended book,1,no,draft
+P120,Literature,"What is a book you started and never finished, but still think about?",Unfinished book,1,no,draft
+P121,Literature,What is the best opening line or first chapter you can remember?,Best opening,1,no,draft
+P122,Games & Sports,What game did you play way too much as a kid?,Childhood game,1,no,draft
+P123,Games & Sports,What is the best board game or card game to play with friends?,Best game night game,1,no,draft
+P124,Games & Sports,What sport or activity do you love to watch more than you would ever play?,"Watch, don't play",1,no,draft
+P125,Games & Sports,What is the most fun you have had at a live game or match?,Best live game,1,no,draft
+P126,Games & Sports,What is a game you are weirdly good at?,Weirdly good at,1,no,draft
+P127,Games & Sports,What would be your pick for a team to follow if you could choose any?,Team I'd follow,1,no,draft
+P128,Home & Everyday,What is the best thing in your home that cost less than $30?,Best cheap thing at home,1,no,draft
+P129,Home & Everyday,What is your favorite small daily ritual?,Daily ritual,1,no,draft
+P130,Home & Everyday,What object would you save from your home if you could only grab one?,Grab one thing,1,no,draft
+P131,Home & Everyday,What is the best way to spend a Sunday?,Perfect Sunday,1,no,draft
+P132,Home & Everyday,What is the best app on your phone that nobody talks about?,Underrated app,1,no,draft
+P133,Home & Everyday,What is something you own that you use every single day?,Used every day,1,no,draft
+P134,Memories,What is the best day of your life so far?,Best day so far,1,no,draft
+P135,Memories,What is a smell that takes you straight back to a place?,Smell memory,1,no,draft
+P136,Memories,What is the best gift you have ever received?,Best gift received,1,no,draft
+P137,Memories,What is something you did as a kid that you wish you could do again?,Wish I could do again,1,no,draft
+P138,Memories,"What was your first job, and what did you learn from it?",First job,1,no,draft
+P139,Memories,"Who is a teacher who stuck with you, and why?",Teacher who stuck,1,no,draft
+P140,Outdoors,What is the best hike or walk you have ever done?,Best walk,1,no,draft
+P141,Outdoors,Where is the best place to watch a sunset near you?,Sunset spot,1,no,draft
+P142,Outdoors,"What is your favorite park, square or green space in your city?",Favorite green space,1,no,draft
+P143,Outdoors,What is the best place you have ever camped or slept outside?,Best night outside,1,no,draft
+P144,Outdoors,What is the best way to spend a day by the water?,Day by the water,1,no,draft
+P145,Would you rather,Would you rather have unlimited flights for a year or a free home for a year? Why?,Flights or home,1,no,draft
+P146,Would you rather,Would you rather read every book ever written or hear every song ever made? Why?,Every book or song,1,no,draft
+P147,Would you rather,Would you rather live in the mountains or by the sea? Why?,Mountains or sea,1,no,draft
+P148,Would you rather,Would you rather be the best cook you know or the best musician you know?,Cook or musician,1,no,draft
+P149,Would you rather,Would you rather give up music or give up movies for a year?,Music or movies,1,no,draft
+P150,Music,What song gives you chills every time?,Chills song,1,no,draft
+P151,Music,What is the best concert you have ever been to?,Best concert,1,no,draft
+P152,Music,"What song do you know every word to, and are a little proud of it?",Know every word,1,no,draft
+P153,Travel,What is the best place you have been that you would not go back to?,Once was enough,1,no,draft
+P154,Travel,What is the best small town you have ever visited?,Best small town,1,no,draft
