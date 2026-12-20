@@ -705,8 +705,9 @@
       const orig = posts.find((x) => x.id === post.tried_post_id);
       if (orig) {
         const od = new Date(orig.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        const oq = (promptsByDay[orig.day] || {}).short_title;
         c.append(el("p", { class: "tried-from" }, "From ", el("a", { href: "#day=" + orig.day, text: orig.author_name + "'s answer" }),
-          ": \u201c" + orig.title + "\u201d \u00b7 " + od + " \u203a"));
+          (oq ? " to \u201c" + oq + "\u201d" : "") + ": \u201c" + orig.title + "\u201d \u00b7 " + od + " \u203a"));
       }
     }
     if (post.confidence === "sure" || post.confidence === "vibes")
@@ -1161,20 +1162,20 @@
     if (!list.length) body.push(el("p", { class: "empty", text: scope === "friends" ? "None of your friends have answered this one yet." : "No answers yet." }));
     // Oldest first. Anything posted after my own answer sits under a divider that shows the question again.
     const myAt = mine[day] ? Date.parse(mine[day].created_at) : 0;
-    const afterMe = (p) => isAnswer(p) && p.device_id !== actorId() && Date.parse(p.created_at) > myAt;
+    const afterMe = (p) => p.device_id !== actorId() && !p.hidden && Date.parse(p.created_at) > myAt;
     const lateN = myAt ? list.filter(afterMe).length : 0;
     let dividerDone = false;
     for (const p of list) {
       if (lateN && !dividerDone && p.device_id !== actorId() && Date.parse(p.created_at) > myAt) {
         dividerDone = true;
         body.push(el("div", { class: "late-divider", role: "separator" },
-          el("p", { class: "late-tag", text: "Posted after you · " + (lateN === 1 ? "1 new answer" : lateN + " new answers") }),
+          el("p", { class: "late-tag", text: "Posted after you · " + (list.filter(afterMe).some((p) => !isAnswer(p)) ? (lateN === 1 ? "1 new post" : lateN + " new posts") : (lateN === 1 ? "1 new answer" : lateN + " new answers")) }),
           el("p", { class: "late-q", text: row.prompt })));
       }
       body.push(makeCard(p));
     }
-    const nAns = list.filter(isAnswer).length;
-    m.append(panel("The shelf · " + nAns + (nAns === 1 ? " answer" : " answers"), ...body));
+    const nAns = list.filter(isAnswer).length, nTried = list.length - nAns;
+    m.append(panel("The shelf · " + nAns + (nAns === 1 ? " answer" : " answers") + (nTried ? " + " + nTried + " tried it" : ""), ...body));
   }
 
   // New members (their first 7 days) can read the last 7 days of answers without answering each day first.
@@ -1252,7 +1253,7 @@
       if (day >= today) continue;
       const mineAt = Date.parse(my.created_at);
       for (const p of postsByDay[day] || []) {
-        if (isAnswer(p) && p.device_id !== actorId() && Date.parse(p.created_at) > mineAt) out.push(p);
+        if (p.device_id !== actorId() && !p.hidden && Date.parse(p.created_at) > mineAt) out.push(p);
       }
     }
     return out.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 60);
@@ -1262,11 +1263,12 @@
   function renderLate() {
     const m = main(); m.textContent = "";
     const items = lateItems();
-    const body = [el("p", { class: "hint", text: "Friends who answered a day after you did. These are answers that arrived after you posted yours." })];
+    const body = [el("p", { class: "hint", text: "Answers and \u201cTried it\u201d posts that arrived after you posted yours." })];
     if (!items.length) body.push(el("p", { class: "empty", text: "Nothing new yet. When a friend answers a day you already answered, it shows up here." }));
     for (const p of items) {
       const r = promptsByDay[p.day] || {};
       const heading = el("a", { href: "#day=" + p.day, text: fmtDay(p.day, { weekday: "short", month: "short", day: "numeric" }) + " · " + (r.short_title || "") });
+      body.push(el("p", { class: "late-q", text: r.prompt || "" }));
       body.push(makeCard(p, { heading }));
     }
     m.append(panel("New answers", ...body));

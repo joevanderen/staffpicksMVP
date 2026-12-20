@@ -360,3 +360,5 @@ select { font: inherit; padding: 3px 6px; background: #fff; border: 2px solid; b
 .did-form textarea, .did-form input { font: inherit; padding: 6px; width: 100%; box-sizing: border-box; }
 .did-it, .tried-link { margin-top: 4px; display: inline-block; font-size: .92em; }
 h3.sub { margin: 14px 0 6px; font-size: 1em; }
+#main > .panel p.late-q, .late-q { margin: 10px 0 4px; font-style: italic; }
+.late-divider .late-q { margin: 0; }
