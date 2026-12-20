@@ -342,8 +342,21 @@ select { font: inherit; padding: 3px 6px; background: #fff; border: 2px solid; b
 
 /* update 13: follow-ups, late divider, mentions */
 .stamp.tried { color: #0b4f8a; border-color: #0b4f8a; }
-.card.tried { border-left: 6px solid #0b4f8a; }
-.tried-from { margin: 4px 0 8px; font-size: .92em; color: #0b4f8a; }
+/* "Tried it": a see-through atomic-purple shell, like a clear Game Boy Color. Not available in the card designer. */
+.card.tried {
+  background: repeating-linear-gradient(0deg, rgba(255,255,255,.09) 0 1px, transparent 1px 12px), repeating-linear-gradient(90deg, rgba(255,255,255,.09) 0 1px, transparent 1px 12px), rgba(150, 90, 230, .55);
+  border: 2px solid rgba(225, 205, 255, .9); border-top: 2px solid rgba(225, 205, 255, .9); border-radius: 14px;
+  box-shadow: 2px 3px 0 rgba(60, 20, 110, .35), inset 0 0 0 1px rgba(255,255,255,.25);
+  color: #fff; font-family: var(--type);
+}
+.card.tried::after { content: ""; position: absolute; top: 10px; right: 12px; width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.75); }
+.card.tried .tape { display: none; }
+.card.tried *:not(button):not(.stamp) { color: #fff !important; }
+.card.tried a { color: #f3e9ff !important; text-decoration: underline; }
+.card.tried .title, .card.tried h3 { font-family: inherit !important; text-shadow: none !important; }
+.card.tried .stamp.tried { color: #fff !important; border-color: rgba(255,255,255,.9); background: transparent; }
+.card.tried .tried-from { color: #f3e9ff; }
+.tried-from { margin: 4px 0 8px; font-size: .92em; }
 .tried-from a { font-weight: bold; }
 .tried-by { margin: 6px 0; font-size: .92em; color: #0b4f8a; }
 .late-divider { margin: 18px 0 10px; padding: 10px 12px; border-top: 3px double #8a7f55; background: rgba(255, 255, 255, .45); }
@@ -362,3 +375,6 @@ select { font: inherit; padding: 3px 6px; background: #fff; border: 2px solid; b
 h3.sub { margin: 14px 0 6px; font-size: 1em; }
 #main > .panel p.late-q, .late-q { margin: 10px 0 4px; font-style: italic; }
 .late-divider .late-q { margin: 0; }
+.card.tried button.linklike, .card.tried .comment small, .card.tried .comment .linklike { color: #fff !important; }
+.card.tried .comments .comment { border-left-color: rgba(255,255,255,.6); }
+.card.tried input { color: #222; }
