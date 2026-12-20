@@ -1456,7 +1456,16 @@
   function mentionPicker(input) {
     const pop = el("div", { class: "mention-pop", role: "listbox", hidden: "hidden" });
     let matches = [];
-    const hide = () => { pop.hidden = true; matches = []; };
+    const hide = () => { pop.hidden = true; matches = []; if (pop.parentNode && !input.isConnected) pop.remove(); };
+    // The list lives on the page itself (not inside the card), so a small card can't clip it.
+    function place() {
+      if (pop.parentNode !== document.body) document.body.append(pop);
+      const r = input.getBoundingClientRect();
+      pop.style.left = Math.max(4, Math.min(r.left, window.innerWidth - pop.offsetWidth - 4)) + "px";
+      const below = r.bottom + 2, h = pop.offsetHeight;
+      pop.style.top = (below + h > window.innerHeight && r.top - h - 2 > 0 ? r.top - h - 2 : below) + "px";
+      pop.style.minWidth = Math.min(Math.max(r.width, 220), window.innerWidth - 8) + "px";
+    }
     function pick(p) {
       const pos = input.selectionStart == null ? input.value.length : input.selectionStart;
       const before = input.value.slice(0, pos).replace(/@[a-z0-9_]*$/i, "@" + p.username + " ");
@@ -1478,7 +1487,10 @@
       for (const p of matches) pop.append(el("button", { class: "mention-opt", type: "button", role: "option",
         onmousedown: (e) => { e.preventDefault(); pick(p); } }, avatar(p, 18), " ", el("b", { text: p.display_name }), " @" + p.username));
       pop.hidden = false;
+      place();
     }
+    window.addEventListener("scroll", () => { if (!pop.hidden) place(); }, true);
+    window.addEventListener("resize", () => { if (!pop.hidden) place(); });
     input.addEventListener("input", update);
     input.addEventListener("click", update);
     input.addEventListener("blur", () => setTimeout(hide, 120));
