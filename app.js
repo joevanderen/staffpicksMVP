@@ -694,7 +694,7 @@
     const when = new Date(post.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     const c = el("article", { class: "card" });
     c.style.setProperty("--tilt", ((rand() - 0.5) * 2.4).toFixed(2) + "deg");
-    const ts = CardStyle.apply(c, post.card_style);   // -1 = the normal look
+    const ts = CardStyle.apply(c, post.tried_post_id ? null : post.card_style);   // -1 = the normal look
     c.append(el("div", { class: "tape" }));
     if (opts.heading) c.append(el("p", { class: "prompt" }, opts.heading));
     c.append(el("h3", { class: "title" + (ts >= 0 ? " ts-" + ts : ""), text: post.title }));
