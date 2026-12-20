@@ -180,3 +180,12 @@ Order: 1) run `supabase-update-12.sql`, 2) deploy the new `supabase/functions/se
 - **Starting friendships:** the SQL makes everyone friends with the first admin (you) and with whoever invited them. New members become friends with their inviter automatically.
 - **Friends tab:** each day's answers can be filtered to just your friends (and you). This does NOT hide anything yet: everyone still sees everything. Audiences come in the next step.
 - Friend requests ride along in reply emails (they never trigger one by themselves).
+
+## Update 13: "Tried it" follow-ups, late answers, @mentions
+Order: 1) run `supabase-update-13.sql`, 2) deploy the new `supabase/functions/send-reminders/index.ts`, 3) merge.
+
+- **"I did it" (My list):** on any saved item from someone else, **I did it** opens a short note box (300 characters, optional link). It posts to today's shelf in time order with a **Tried it** tag and a link back to the original answer. The original card shows "Bo tried this". It does **not** count as your daily answer, so it never uses up your day (and it doesn't unlock the shelf). One follow-up per saved item. Visible to every member for now.
+- **The original author hears about it:** a "Friends who tried what you recommended" section on the Comments page (counts in the badge), plus a line in their reply email.
+- **Late answers:** the shelf now reads oldest first. On days you already answered, anything posted after you sits under a **Posted after you** divider that shows the question again. The New answers page still lists them.
+- **@mentions:** type `@` in a comment box for a pick-list of members (Tab/Enter picks the first). Mentions turn into profile links. The person mentioned sees the thread on their Comments page and gets it in their reply email.
+- SQL: adds `posts.tried_post_id`, makes "one answer per day" apply to normal answers only, blocks follow-ups from being inserted directly (only `post_tried_it` can make them), and adds that function. Safe to run twice.
