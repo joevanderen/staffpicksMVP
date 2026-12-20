@@ -198,6 +198,7 @@
       },
       listPosts: () => req("/posts?select=*&order=created_at.desc&limit=2000"),
       editPost: (id, f) => rpc_("edit_my_post", { p_id: id, p_title: f.title, p_caption: f.caption, p_link: f.link, p_confidence: f.confidence }),
+      postTriedIt: (id, caption, link) => rpc_("post_tried_it", { p_post: id, p_caption: caption, p_link: link || null }),
       async addPost(p) {
         const rows = await req("/posts", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(p) });
         return rows && rows[0];
@@ -292,6 +293,7 @@
         return row;
       },
       async listPosts() { return rd(OK, []); },
+      async postTriedIt() { throw new Error("not_member"); },
       async addPost(p) {
         const all = rd(OK, []);
         if (all.some((x) => x.day === p.day && x.device_id === p.device_id)) throw new Error("duplicate key");
@@ -367,13 +369,18 @@
   let myVotes = {};         // question id -> my rating (-1, 0, 1)
   let round = {};           // { target: Sunday the open vote decides, today }
 
+  // postsByDay is oldest first: the shelf reads in the order things happened.
+  // A "Tried it" follow-up sits on the shelf but is never someone's daily answer.
+  let triedBy = {};         // original post id -> follow-ups about it
+  const isAnswer = (p) => !p.tried_post_id;
   function reindex() {
-    postsByDay = {}; mine = {};
+    postsByDay = {}; mine = {}; triedBy = {};
     for (const p of posts) {
       (postsByDay[p.day] = postsByDay[p.day] || []).push(p);
-      if (p.device_id === actorId()) mine[p.day] = p;
+      if (p.tried_post_id) (triedBy[p.tried_post_id] = triedBy[p.tried_post_id] || []).push(p);
+      else if (p.device_id === actorId()) mine[p.day] = p;
     }
-    for (const d of Object.keys(postsByDay)) postsByDay[d].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    for (const d of Object.keys(postsByDay)) postsByDay[d].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   }
   function buildReactionMap(list) {
     const map = {};
@@ -692,6 +699,16 @@
     if (opts.heading) c.append(el("p", { class: "prompt" }, opts.heading));
     c.append(el("h3", { class: "title" + (ts >= 0 ? " ts-" + ts : ""), text: post.title }));
     if (post.hidden) c.append(el("span", { class: "stamp hid", text: "hidden from others" }));
+    if (post.tried_post_id) {
+      c.classList.add("tried");
+      c.append(el("span", { class: "stamp tried", text: "Tried it" }));
+      const orig = posts.find((x) => x.id === post.tried_post_id);
+      if (orig) {
+        const od = new Date(orig.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        c.append(el("p", { class: "tried-from" }, "From ", el("a", { href: "#day=" + orig.day, text: orig.author_name + "'s answer" }),
+          ": \u201c" + orig.title + "\u201d \u00b7 " + od + " \u203a"));
+      }
+    }
     if (post.confidence === "sure" || post.confidence === "vibes")
       c.append(el("span", { class: "stamp " + post.confidence, text: post.confidence === "sure" ? "strong opinion" : "just vibes" }));
     if (post.caption) c.append(el("p", { class: "caption", text: post.caption }));
@@ -705,7 +722,7 @@
     c.append(meta);
     if (opts.preview) return c;
     // Your own answer can be changed on the day you posted it.
-    if (post.device_id === actorId() && post.day === todayKey()) {
+    if (isAnswer(post) && post.device_id === actorId() && post.day === todayKey()) {
       meta.append(" · ", el("button", { class: "linklike", type: "button", text: "Edit my answer", onclick: () => {
         const box = el("article", { class: "card editing" });
         box.style.setProperty("--tilt", "0deg");
@@ -720,6 +737,17 @@
       } }));
     }
 
+    const tries = (triedBy[post.id] || []).filter((t) => !t.hidden);
+    if (tries.length) {
+      const line = el("p", { class: "tried-by" });
+      tries.forEach((t, i) => {
+        if (i) line.append(i === tries.length - 1 ? " and " : ", ");
+        const prof = t.user_id && profilesById[t.user_id];
+        line.append(prof ? el("a", { href: "#u=" + prof.username, text: t.author_name }) : t.author_name);
+      });
+      line.append(tries.length === 1 ? " tried this \u00b7 " : " tried this \u00b7 ", el("a", { href: "#day=" + tries[0].day, text: "see what they said \u203a" }));
+      c.append(line);
+    }
     const bar = el("div", { class: "reactions" });
     const faces = el("div", { class: "faces" });
     const who = el("div", { class: "whoreacted" });
@@ -1098,7 +1126,7 @@
 
     if (!answered) {
       const f = buildAnswerForm(day);
-      const others = (postsByDay[day] || []).filter((p) => !p.hidden);
+      const others = (postsByDay[day] || []).filter((p) => !p.hidden && isAnswer(p));
       const open = welcomeOpen(day);
       if (open) {
         // New members can read the last week before answering, so the site isn't an empty door.
@@ -1107,6 +1135,8 @@
         for (const p of others) peek.push(makeCard(p, { preview: true }));
         m.append(panel("What people said · " + others.length + (others.length === 1 ? " answer" : " answers"), ...peek));
       }
+      const myTries = (postsByDay[day] || []).filter((p) => !isAnswer(p) && p.device_id === actorId());
+      if (myTries.length) m.append(panel("Your \u201cTried it\u201d post", el("p", { class: "note", text: "It's on today's shelf. Answer today's question too to see what everyone else said." }), ...myTries.map((p) => makeCard(p, { preview: false }))));
       const kids = [
         el("p", { class: "note", text: open ? "Answer this one too" : answerTeaser(others.length) }), f,
         el("div", { class: "row center" }, el("button", { class: "linklike", type: "button", text: "Not now, skip this day",
@@ -1129,8 +1159,22 @@
         ...["Nation", "State", "City"].map((n) => el("button", { class: "tab", disabled: "disabled", title: "Coming later", text: n })))
     ];
     if (!list.length) body.push(el("p", { class: "empty", text: scope === "friends" ? "None of your friends have answered this one yet." : "No answers yet." }));
-    for (const p of list) body.push(makeCard(p));
-    m.append(panel("The shelf · " + list.length + (list.length === 1 ? " answer" : " answers"), ...body));
+    // Oldest first. Anything posted after my own answer sits under a divider that shows the question again.
+    const myAt = mine[day] ? Date.parse(mine[day].created_at) : 0;
+    const afterMe = (p) => isAnswer(p) && p.device_id !== actorId() && Date.parse(p.created_at) > myAt;
+    const lateN = myAt ? list.filter(afterMe).length : 0;
+    let dividerDone = false;
+    for (const p of list) {
+      if (lateN && !dividerDone && p.device_id !== actorId() && Date.parse(p.created_at) > myAt) {
+        dividerDone = true;
+        body.push(el("div", { class: "late-divider", role: "separator" },
+          el("p", { class: "late-tag", text: "Posted after you · " + (lateN === 1 ? "1 new answer" : lateN + " new answers") }),
+          el("p", { class: "late-q", text: row.prompt })));
+      }
+      body.push(makeCard(p));
+    }
+    const nAns = list.filter(isAnswer).length;
+    m.append(panel("The shelf · " + nAns + (nAns === 1 ? " answer" : " answers"), ...body));
   }
 
   // New members (their first 7 days) can read the last 7 days of answers without answering each day first.
@@ -1208,7 +1252,7 @@
       if (day >= today) continue;
       const mineAt = Date.parse(my.created_at);
       for (const p of postsByDay[day] || []) {
-        if (p.device_id !== actorId() && Date.parse(p.created_at) > mineAt) out.push(p);
+        if (isAnswer(p) && p.device_id !== actorId() && Date.parse(p.created_at) > mineAt) out.push(p);
       }
     }
     return out.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 60);
@@ -1388,12 +1432,77 @@
   // ----- comments -----
   const COMMENT_MAX = 200;
 
-  // posts I wrote, or have commented on
+  // @name in a comment: only real usernames count, and not when it's glued to a word (an email address, say)
+  function mentionedNames(body) {
+    const out = new Set();
+    for (const m of String(body || "").matchAll(/(^|[^a-z0-9_])@([a-z0-9_]{3,20})/gi)) if (profilesByName[m[2].toLowerCase()]) out.add(m[2].toLowerCase());
+    return out;
+  }
+  const mentionsMe = (c) => !!(me && c.user_id !== me.id && !c.hidden && mentionedNames(c.body).has(me.username));
+  function commentBody(body) {
+    const out = []; let last = 0;
+    for (const m of String(body).matchAll(/(^|[^a-z0-9_])@([a-z0-9_]{3,20})/gi)) {
+      const name = m[2].toLowerCase();
+      if (!profilesByName[name]) continue;
+      const at = m.index + m[1].length;
+      if (at > last) out.push(body.slice(last, at));
+      out.push(el("a", { class: "mention" + (me && name === me.username ? " me" : ""), href: "#u=" + name, text: "@" + name }));
+      last = at + m[2].length + 1;
+    }
+    if (last < body.length) out.push(body.slice(last));
+    return out;
+  }
+  // a little pick-list under the comment box when someone types @
+  function mentionPicker(input) {
+    const pop = el("div", { class: "mention-pop", role: "listbox", hidden: "hidden" });
+    let matches = [];
+    const hide = () => { pop.hidden = true; matches = []; };
+    function pick(p) {
+      const pos = input.selectionStart == null ? input.value.length : input.selectionStart;
+      const before = input.value.slice(0, pos).replace(/@[a-z0-9_]*$/i, "@" + p.username + " ");
+      const after = input.value.slice(pos);
+      input.value = (before + after).slice(0, COMMENT_MAX);
+      input.focus(); input.setSelectionRange(before.length, before.length);
+      hide();
+    }
+    function update() {
+      const pos = input.selectionStart == null ? input.value.length : input.selectionStart;
+      const m = /(^|[^a-z0-9_])@([a-z0-9_]*)$/i.exec(input.value.slice(0, pos));
+      if (!m) return hide();
+      const q = m[2].toLowerCase();
+      matches = Object.values(profilesById)
+        .filter((p) => !p.blocked && (!me || p.id !== me.id) && (p.username.startsWith(q) || String(p.display_name || "").toLowerCase().startsWith(q)))
+        .sort((a, b) => a.username.localeCompare(b.username)).slice(0, 5);
+      pop.textContent = "";
+      if (!matches.length) return hide();
+      for (const p of matches) pop.append(el("button", { class: "mention-opt", type: "button", role: "option",
+        onmousedown: (e) => { e.preventDefault(); pick(p); } }, avatar(p, 18), " ", el("b", { text: p.display_name }), " @" + p.username));
+      pop.hidden = false;
+    }
+    input.addEventListener("input", update);
+    input.addEventListener("click", update);
+    input.addEventListener("blur", () => setTimeout(hide, 120));
+    input.addEventListener("keydown", (e) => {
+      if (pop.hidden || !matches.length) return;
+      if (e.key === "Tab" || e.key === "Enter") { e.preventDefault(); pick(matches[0]); }
+      else if (e.key === "Escape") { e.preventDefault(); hide(); }
+    });
+    return pop;
+  }
+
+  // posts I wrote, or have commented on, or where someone mentioned me
   function involvedPostIds() {
     const ids = new Set();
     for (const p of posts) if (me && p.user_id === me.id) ids.add(p.id);
-    for (const [pid, list] of Object.entries(commentsByPost)) if (me && list.some((c) => c.user_id === me.id)) ids.add(pid);
+    for (const [pid, list] of Object.entries(commentsByPost)) if (me && list.some((c) => c.user_id === me.id || mentionsMe(c))) ids.add(pid);
     return ids;
+  }
+  // "Tried it" follow-ups other people wrote about my answers
+  function triedOfMine() {
+    if (!me) return [];
+    const mineIds = new Set(posts.filter((p) => p.user_id === me.id).map((p) => p.id));
+    return posts.filter((p) => p.tried_post_id && mineIds.has(p.tried_post_id) && p.user_id !== me.id && !p.hidden)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   }
   function unseenList() {
     if (!me) return [];
@@ -1406,7 +1515,7 @@
     }
     return out;
   }
-  const unseenCount = () => unseenList().length;
+  const unseenCount = () => unseenList().length + triedOfMine().filter((t) => Date.parse(t.created_at) > state.commentsSeen).length;
 
   function commentsBlock(post, startOpen) {
     const wrap = el("div", { class: "comments" });
@@ -1426,7 +1535,7 @@
         const p = el("p", { class: "comment" + (c.hidden ? " is-hidden" : "") },
           prof ? avatar(prof, 20) : null, prof ? " " : null,
           prof ? el("a", { href: "#u=" + prof.username, text: c.author_name }) : el("b", { text: c.author_name }),
-          " " + c.body + " ", el("small", { text: when + (c.hidden ? " · hidden from others" : "") }));
+          " ", ...commentBody(c.body), " ", el("small", { text: when + (c.hidden ? " · hidden from others" : "") }));
         if (c.user_id === me.id) {
           p.append(" ", el("button", { class: "linklike small", type: "button", text: "delete", onclick: async () => {
             try { await store.deleteComment(c.id); commentsByPost[post.id] = (commentsByPost[post.id] || []).filter((x) => x.id !== c.id); paint(); }
@@ -1439,9 +1548,9 @@
         }
         wrap.append(p);
       }
-      const input = el("input", { maxlength: String(COMMENT_MAX), "aria-label": "Add a comment", placeholder: "Add a comment (" + COMMENT_MAX + " characters max)" });
+      const input = el("input", { maxlength: String(COMMENT_MAX), "aria-label": "Add a comment", placeholder: "Add a comment (@ to mention a friend)", autocomplete: "off" });
       const err = el("span", { class: "err", role: "alert" });
-      const form = el("form", { class: "comment-form" }, input, el("button", { class: "btn small", type: "submit", text: "Post" }), err);
+      const form = el("form", { class: "comment-form" }, input, mentionPicker(input), el("button", { class: "btn small", type: "submit", text: "Post" }), err);
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         const body = input.value.trim().slice(0, COMMENT_MAX);
@@ -1472,8 +1581,17 @@
       rows.push({ post, last: Math.max(...list.map((c) => Date.parse(c.created_at))) });
     }
     rows.sort((a, b) => b.last - a.last);
-    const body = [el("p", { class: "hint", text: "Comments on your answers, and on answers you've commented on." })];
-    if (!rows.length) body.push(el("p", { class: "empty", text: "No comments yet." }));
+    const body = [el("p", { class: "hint", text: "Comments on your answers, on answers you've commented on, and anywhere a friend mentioned you." })];
+    const tried = triedOfMine().slice(0, 10);
+    if (tried.length) {
+      body.push(el("h3", { class: "sub", text: "Friends who tried what you recommended" }));
+      for (const t of tried) {
+        const r = promptsByDay[t.day] || {};
+        body.push(makeCard(t, { heading: el("a", { href: "#day=" + t.day, text: fmtDay(t.day, { weekday: "short", month: "short", day: "numeric" }) + " \u00b7 " + (r.short_title || "") }) }));
+      }
+      if (rows.length) body.push(el("h3", { class: "sub", text: "Comments" }));
+    }
+    if (!rows.length && !tried.length) body.push(el("p", { class: "empty", text: "No comments yet." }));
     for (const { post } of rows) {
       const r = promptsByDay[post.day] || {};
       const heading = el("a", { href: "#day=" + post.day, text: fmtDay(post.day, { weekday: "short", month: "short", day: "numeric" }) + " · " + (r.short_title || "") });
@@ -2040,6 +2158,42 @@
   }
 
   // ----- my list -----
+  // "I did it": a short follow-up post on the day you did it, crediting the person who wrote the original
+  function didItComposer(item, orig, slot) {
+    if (slot.querySelector(".did-form")) return;
+    const note = el("textarea", { maxlength: "300", rows: "3", "aria-label": "How it went", placeholder: "How did it go? A line or two for " + orig.author_name + " and everyone else." });
+    const link = el("input", { maxlength: "500", "aria-label": "Link (optional)", placeholder: "Link (optional)" });
+    const err = el("span", { class: "err", role: "alert" });
+    const post = el("button", { class: "btn small", type: "submit", text: "Post it" });
+    const cancel = el("button", { class: "linklike", type: "button", text: "Cancel", onclick: () => form.remove() });
+    const form = el("form", { class: "did-form" },
+      el("p", { class: "hint", text: "This goes on the shelf today with a \u201cTried it\u201d tag and a link back to " + orig.author_name + "'s answer. It doesn't count as your answer for the day." }),
+      note, link, el("div", { class: "row" }, post, cancel), err);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = note.value.trim();
+      if (!text) { err.textContent = "Write a line about how it went."; return; }
+      post.disabled = true; err.textContent = "";
+      try {
+        const row = await store.postTriedIt(item.id, text, link.value.trim());
+        const r = Array.isArray(row) ? row[0] : row;
+        if (r && r.id) { posts = [r, ...posts.filter((x) => x.id !== r.id)]; reindex(); }
+        if (state.saved[item.id]) state.saved[item.id].done = true;
+        saveState();
+        go("day=" + (r && r.day || todayKey()));
+        render();
+      } catch (ex) {
+        post.disabled = false;
+        const msg = String(ex && ex.message || "");
+        err.textContent = /already_tried/.test(msg) ? "You already posted about this one."
+          : /bad_link/.test(msg) ? "That link should start with http:// or https://."
+          : "Couldn't post that. Try again.";
+      }
+    });
+    slot.append(form);
+    note.focus();
+  }
+
   function renderListView() {
     const m = main(); m.textContent = "";
     const items = Object.values(state.saved);
@@ -2059,6 +2213,14 @@
           cb.addEventListener("change", () => { state.saved[i.id].done = cb.checked; saveState(); renderListView(); });
           const row = el("div", { class: "li" + (i.done ? " done" : "") }, cb,
             el("div", { class: "li-main" }, el("div", { class: "li-title", text: i.title }), el("div", { class: "li-from", text: "from " + i.from })));
+          const orig = REMOTE && me ? posts.find((p) => p.id === i.id) : null;
+          if (orig && orig.user_id !== me.id && !orig.tried_post_id) {
+            const mineTry = (triedBy[i.id] || []).find((t) => t.user_id === me.id);
+            const slot = row.querySelector(".li-main");
+            if (mineTry) slot.append(el("a", { class: "tried-link", href: "#day=" + mineTry.day, text: "\u2713 Tried it \u00b7 see your post \u203a" }));
+            else slot.append(el("button", { class: "linklike did-it", type: "button", text: "I did it \u2013 tell " + (orig.author_name || "them") + " how it went",
+              onclick: () => didItComposer(i, orig, slot) }));
+          }
           for (const l of findLinks(i)) row.append(el("a", { href: l.href, target: "_blank", rel: "noopener noreferrer nofollow", text: l.label }));
           row.append(el("button", { class: "x", type: "button", "aria-label": "Remove from list", text: "✕",
             onclick: () => { delete state.saved[i.id]; saveState(); renderListView(); renderSidebar(); } }));

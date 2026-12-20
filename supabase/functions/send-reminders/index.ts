@@ -471,15 +471,27 @@ function renderReplies(name, groups, links, requests = []) {
   const nReact = groups.reduce((n, g) => n + g.reactions, 0);
   const who = [...new Set(groups.flatMap((g) => g.comments.map((c) => c.author_name)))];
   const names = who.length <= 2 ? who.join(" and ") : who.slice(0, 2).join(", ") + " and " + (who.length - 2) + " more";
-  const subject = nComments === 1 && groups.length === 1
-    ? who[0] + " commented on your answer" : plural(nComments, "new comment", "new comments") + " on your answers";
+  const special = groups.some((g) => g.tried || (g.comments || []).some((c) => c.mention));
+  const only = groups.length === 1 && groups[0].comments.length === 1 ? groups[0] : null;
+  const subject = !special
+    ? (nComments === 1 && groups.length === 1 ? who[0] + " commented on your answer" : plural(nComments, "new comment", "new comments") + " on your answers")
+    : only && only.tried ? who[0] + " tried what you posted"
+    : only && only.comments[0].mention ? who[0] + " mentioned you"
+    : plural(nComments, "new reply", "new replies") + " for you";
   const parts = [], text = [];
   const dateLabel = "";
-  parts.push('<div style="' + S.lab + '">' + esc(names) + (nComments === 1 ? " commented" : " commented") + "</div>");
+  parts.push('<div style="' + S.lab + '">' + esc(names) + (special ? (only && only.tried ? " tried your pick" : " wrote to you") : " commented") + "</div>");
   text.push(subject.toUpperCase(), "");
   for (const g of groups.slice(0, 5)) {
     let inner = '<div style="' + S.ttl + '">' + esc(clip(g.title, 80)) + "</div>";
-    text.push('On "' + clip(g.title, 80) + '":');
+    if (g.tried) {
+      const c = g.comments[0];
+      inner = '<div style="' + S.meta + '">' + esc(c.author_name) + " tried this from your answer:</div>" + inner;
+      text.push(c.author_name + ' tried "' + clip(g.title, 80) + '" from your answer:');
+    } else if (!g.own && g.owner) {
+      inner = '<div style="' + S.meta + '">On ' + esc(g.owner) + "'s answer:</div>" + inner;
+      text.push("On " + g.owner + "'s answer \"" + clip(g.title, 80) + '":');
+    } else text.push('On "' + clip(g.title, 80) + '":');
     for (const c of g.comments.slice(0, 6)) {
       inner += '<div style="' + S.cap + 'padding-top:6px;"><b>' + esc(c.author_name) + ":</b> " + esc(clip(c.body, 220)) + "</div>";
       text.push("  " + c.author_name + ": " + clip(c.body, 220));
@@ -497,7 +509,7 @@ function renderReplies(name, groups, links, requests = []) {
   }
   parts.push('<div style="padding-top:14px;"><a href="' + esc(links.site + "#comments") + '" style="' + S.go + '">Read and reply &rarr;</a></div>');
   text.push("Read and reply: " + links.site + "#comments");
-  const foot = "You get this when friends comment on your answers.<br>" +
+  const foot = "You get this when friends comment on your answers, mention you, or try something you posted.<br>" +
     '<a href="' + esc(links.manage) + '" style="color:#ffffff;">Settings</a> &middot; <a href="' + esc(links.unsub) + '" style="color:#ffffff;">Stop these emails in one click</a>';
   const html = wrapEmail(parts, dateLabel, foot);
   const plain = SITE_NAME + "\n\n" + text.join("\n").trim() + "\n\n--\nSettings: " + links.manage + "\nStop these emails: " + links.unsub + "\n";
@@ -508,14 +520,33 @@ function renderReplies(name, groups, links, requests = []) {
 function planReplies(now, data) {
   const { profiles, posts, comments, reactions, replyRows, prefTz } = data;
   const requests = data.requests || [];
+  const tried = data.tried || [];
   const cutoff = now.getTime() - REPLY_WAIT_MIN * 60e3;
   const postById = {}; for (const p of posts) postById[p.id] = p;
+  const idByName = {};
+  for (const pr of Object.values(profiles)) if (pr && pr.username) idByName[String(pr.username).toLowerCase()] = pr.id;
   const byOwner = {};
+  const seenMention = new Set();
   for (const c of comments) {
     const p = postById[c.post_id];
-    if (!p || !p.user_id || p.user_id === c.user_id) continue;      // your own replies on your own answer don't count
+    if (!p) continue;
     if (Date.parse(c.created_at) > cutoff) continue;                  // too fresh: wait for the rest of the burst
-    (byOwner[p.user_id] = byOwner[p.user_id] || []).push({ ...c, post: p });
+    // comments on your answer (your own replies on your own answer don't count)
+    if (p.user_id && p.user_id !== c.user_id) (byOwner[p.user_id] = byOwner[p.user_id] || []).push({ ...c, post: p });
+    // "@name" in a comment: that person hears about it, unless it is already on their own answer or they wrote it
+    for (const m of String(c.body || "").matchAll(/(^|[^a-z0-9_])@([a-z0-9_]{3,20})/gi)) {
+      const uid = idByName[m[2].toLowerCase()];
+      if (!uid || uid === c.user_id || uid === p.user_id || seenMention.has(c.id + ":" + uid)) continue;
+      seenMention.add(c.id + ":" + uid);
+      (byOwner[uid] = byOwner[uid] || []).push({ ...c, post: p, mention: true });
+    }
+  }
+  // "Tried it" follow-ups: the person who wrote the original answer hears about it
+  for (const t of tried) {
+    const o = postById[t.tried_post_id];
+    if (!o || !o.user_id || o.user_id === t.user_id) continue;
+    if (Date.parse(t.created_at) > cutoff) continue;
+    (byOwner[o.user_id] = byOwner[o.user_id] || []).push({ id: t.id, post_id: "tried:" + t.id, user_id: t.user_id, author_name: t.author_name, body: t.caption || "", created_at: t.created_at, post: o, tried: true });
   }
   const out = [];
   for (const [uid, list] of Object.entries(byOwner)) {
@@ -530,10 +561,16 @@ function planReplies(now, data) {
     const fresh = list.filter((c) => Date.parse(c.created_at) > cursor).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
     if (!fresh.length) continue;
     const groups = {};
-    for (const c of fresh) (groups[c.post_id] = groups[c.post_id] || { title: c.post.title, comments: [], reactions: 0, post_id: c.post_id }).comments.push(c);
+    for (const c of fresh) {
+      const own = c.post.user_id === uid;
+      const key = c.post_id + (own || c.tried ? "" : ":m");
+      const owner = profiles[c.post.user_id];
+      const g = (groups[key] = groups[key] || { title: c.post.title, comments: [], reactions: 0, post_id: c.post_id, own, tried: !!c.tried, owner: own ? "" : (owner && (owner.display_name || owner.username)) || "" });
+      g.comments.push(c);
+    }
     for (const r of reactions) {
       const g = groups[r.post_id];
-      if (g && Date.parse(r.created_at) > cursor && Date.parse(r.created_at) <= cutoff) g.reactions++;
+      if (g && g.own && !g.tried && Date.parse(r.created_at) > cursor && Date.parse(r.created_at) <= cutoff) g.reactions++;
     }
     // Friend requests only ride along in an email that already has a comment; they never trigger one.
     const asked = requests.filter((r) => r.to_id === uid && !r.declined && Date.parse(r.created_at) > cursor && Date.parse(r.created_at) <= cutoff && profiles[r.from_id] && !profiles[r.from_id].blocked)
@@ -547,8 +584,9 @@ async function runReplies(now, emails, ctxProfiles) {
   const result = { due: 0, sent: 0, failed: [] };
   const sinceIso = new Date(now.getTime() - 14 * 86400e3).toISOString();
   const comments = await rest("/comments?select=id,post_id,user_id,author_name,body,created_at&hidden=eq.false&created_at=gte." + sinceIso + "&limit=5000");
-  if (!comments.length) return result;
-  const ids = [...new Set(comments.map((c) => c.post_id))];
+  const tried = await rest("/posts?select=id,user_id,author_name,caption,tried_post_id,created_at&hidden=eq.false&tried_post_id=not.is.null&created_at=gte." + sinceIso + "&limit=2000").catch(() => []);
+  if (!comments.length && !tried.length) return result;
+  const ids = [...new Set([...comments.map((c) => c.post_id), ...tried.map((t) => t.tried_post_id)])];
   const posts = [];
   for (let i = 0; i < ids.length; i += 100) posts.push(...await rest("/posts?select=id,user_id,title&hidden=eq.false&id=in.(" + ids.slice(i, i + 100).join(",") + ")"));
   const [reactions, rows, prefs, requests] = await Promise.all([
@@ -559,7 +597,7 @@ async function runReplies(now, emails, ctxProfiles) {
   ]);
   const replyRows = {}; for (const r of rows) replyRows[r.user_id] = r;
   const prefTz = {}; for (const r of prefs) prefTz[r.user_id] = r.tz;
-  const plan = planReplies(now, { profiles: ctxProfiles, posts, comments, reactions, replyRows, prefTz, requests });
+  const plan = planReplies(now, { profiles: ctxProfiles, posts, comments, reactions, replyRows, prefTz, requests, tried });
   result.due = plan.length;
   for (const item of plan) {
     const to = emails[item.userId];
