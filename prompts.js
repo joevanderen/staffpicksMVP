@@ -552,6 +552,22 @@ window.PROMPTS = {
    "title": "Live off the land",
    "weight": 1,
    "repeatable": false
+  },
+  {
+   "id": "P217",
+   "category": "Memories",
+   "prompt": "If you could relive one day, which would you pick? No obvious answers (no wedding, engagement, birth of a child, etc.). Pick a day that is special for non-obvious reasons.",
+   "title": "Relive a day",
+   "weight": 1,
+   "repeatable": false
+  },
+  {
+   "id": "P218",
+   "category": "Languages",
+   "prompt": "If you could magically know another language, which one would it be? Why?",
+   "title": "Magic language",
+   "weight": 1,
+   "repeatable": false
   }
  ],
  "fake": [
