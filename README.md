@@ -189,3 +189,6 @@ Order: 1) run `supabase-update-13.sql`, 2) deploy the new `supabase/functions/se
 - **Late answers:** the shelf now reads oldest first. On days you already answered, anything posted after you sits under a **Posted after you** divider that shows the question again. The New answers page still lists them.
 - **@mentions:** type `@` in a comment box for a pick-list of members (Tab/Enter picks the first). Mentions turn into profile links. The person mentioned sees the thread on their Comments page and gets it in their reply email.
 - SQL: adds `posts.tried_post_id`, makes "one answer per day" apply to normal answers only, blocks follow-ups from being inserted directly (only `post_tried_it` can make them), and adds that function. Safe to run twice.
+
+## Holiday email (Dec 24)
+The words live in `ANNOUNCE` at the top of `supabase/functions/send-reminders/index.ts` (tag `holiday-2026-12`, so everyone gets it once, even though they got the December announcement). Steps: deploy the function, preview with `{"announce":true}`, send yourself a test with `{"announce":true,"send":true,"only":"yourusername"}`, then send to everyone with `{"announce":true,"send":true}`.

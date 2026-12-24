@@ -33,22 +33,21 @@ const REPLY_TO = env("REPLY_TO");      // optional: replies to the emails go her
 
 // ---------- the one-time announcement: edit the words here, then deploy ----------
 const ANNOUNCE = {
-  tag: "announce-2026-12",             // each person gets each tag once. Use a new tag for a different announcement.
-  subject: "New on The Algorhythm: reminders, editing, and room for your friends",
+  tag: "holiday-2026-12",              // each person gets each tag once. Use a new tag for a different announcement.
+  subject: "Happy holidays from The Algorhythm (and a small favor)",
   note: [
-    "Just a quick word from our founder (lol):",
-    "The team is thrilled to have you as part of this splendid beta test. Your commitment to something greater than yourself will not be forgotten, comrade!",
-    "Please come check out all the cool new features and bug fixes we have been working on over here at HQ. You are so beautiful."
+    "Happy holidays! Whether you celebrate or just have a few days off, thank you for answering a question a day with me. It has been a really good few weeks, and the answers keep getting better.",
+    "Here is what is new since my last note, and one small ask at the bottom."
   ],
   news: [
-    ["Email reminders (optional)", "Get one email a day, or one a week, at the hour you pick. It shows the question and a couple of answers you missed. It's off unless you turn it on."],
-    ["Fix your answer", "Typed it too fast? You can edit your answer any time on the day you posted it."],
-    ["A clearer start", "The first screen puts today's question front and center, and the reveal is quicker."],
-    ["Videos play in place", "YouTube links play right inside the answer when the owner allows it, and link out when they don't."],
-    ["Safer logins", "If your login times out, the site tells you, and whatever you were typing is saved."],
-    ["The weekly vote", "Every week you vote on the questions up next. The winner becomes Sunday's question."]
+    ["Friends", "Add friends and flip to the Friends tab on any day to see just their answers. Anyone you invite is your friend automatically."],
+    ["Replies by email", "When someone comments on your answer, mentions you, or tries something you recommended, you get one email. You can switch it off any time under Email reminders."],
+    ["@mentions", "Type @ in a comment and pick a friend to call them in."],
+    ["I did it", "Save something to My list, try it, then post a short follow-up. It lands on the shelf as a purple \u201cTried it\u201d card and gives the person who recommended it the credit."],
+    ["Late answers", "Answers posted after yours appear under a \u201cPosted after you\u201d line, with the question shown again."],
+    ["A calmer Inbox", "Your Inbox covers the last 7 days, and Skip all clears it in one tap."]
   ],
-  invite: "Know someone who'd like this? You can each make up to 3 invite links, one for each friend. Open Invite a friend, make a link, and send it however you like. More people means more answers worth reading."
+  invite: "Give the gift of The Algorhythm: invite a friend or two this week. It is free and takes a few seconds. Open Invite a friend, make a link, and send it however you like. Every new person is another voice in every day's answers, and you will be friends with anyone you invite."
 };
 
 // ---------- small helpers ----------
@@ -384,8 +383,8 @@ function renderAnnounce(c, links) {
   parts.push(btn(links.invites, "Invite a friend &rarr;"));
   text.push("BRING A FRIEND", ANNOUNCE.invite, "Invite a friend: " + links.invites, "");
 
-  const html = wrapEmail(parts, dateLabel, 'A one-time note from Joe. You will only get reminder emails if you turn them on.<br><a href="' + esc(links.manage) + '" style="color:#ffffff;">Email reminder settings</a>');
-  const plain = SITE_NAME + " - " + dateLabel + "\n\n" + text.join("\n").trim() + "\n\n--\nA one-time note from Joe. You will only get reminder emails if you turn them on.\nEmail reminder settings: " + links.manage + "\n";
+  const html = wrapEmail(parts, dateLabel, 'A one-time note from Joe. Daily and weekly reminders are off unless you turn them on, and you can switch off reply emails in the same place.<br><a href="' + esc(links.manage) + '" style="color:#ffffff;">Email reminder settings</a>');
+  const plain = SITE_NAME + " - " + dateLabel + "\n\n" + text.join("\n").trim() + "\n\n--\nA one-time note from Joe. Daily and weekly reminders are off unless you turn them on, and you can switch off reply emails in the same place.\nEmail reminder settings: " + links.manage + "\n";
   return { subject: ANNOUNCE.subject, html, text: plain };
 }
 
