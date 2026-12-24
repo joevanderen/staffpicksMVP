@@ -33,22 +33,23 @@ const REPLY_TO = env("REPLY_TO");      // optional: replies to the emails go her
 
 // ---------- the one-time announcement: edit the words here, then deploy ----------
 const ANNOUNCE = {
-  tag: "announce-2026-12",             // each person gets each tag once. Use a new tag for a different announcement.
-  subject: "New on The Algorhythm: reminders, editing, and room for your friends",
+  tag: "holiday-2026-12",              // each person gets each tag once. Use a new tag for a different announcement.
+  subject: "Happy holidays from The Algorhythm (and a small favor)",
   note: [
-    "Just a quick word from our founder (lol):",
-    "The team is thrilled to have you as part of this splendid beta test. Your commitment to something greater than yourself will not be forgotten, comrade!",
-    "Please come check out all the cool new features and bug fixes we have been working on over here at HQ. You are so beautiful."
+    "Happy Christmas, Harry!",
+    "Happy Christmas, Ron!",
+    "Happy Holidays to all of you users of The Algorhythm! We have been having a lot of fun with the website the last couple of months and it would not have been possible without you! We hope you keep giving great answers to the daily question and maybe invite a few friends!",
+    "Here is what is new since I last wrote to you all. We hope to keep fresh, fun things coming your way in 2027!"
   ],
   news: [
-    ["Email reminders (optional)", "Get one email a day, or one a week, at the hour you pick. It shows the question and a couple of answers you missed. It's off unless you turn it on."],
-    ["Fix your answer", "Typed it too fast? You can edit your answer any time on the day you posted it."],
-    ["A clearer start", "The first screen puts today's question front and center, and the reveal is quicker."],
-    ["Videos play in place", "YouTube links play right inside the answer when the owner allows it, and link out when they don't."],
-    ["Safer logins", "If your login times out, the site tells you, and whatever you were typing is saved."],
-    ["The weekly vote", "Every week you vote on the questions up next. The winner becomes Sunday's question."]
+    ["Friends, and the Everyone / Friends switch", "Add friends, then use the tabs at the top of any day\u2019s shelf. Everyone shows every answer, just like always. Friends shows only your friends\u2019 answers. More ways to filter are coming. Anyone you invite is your friend automatically."],
+    ["Replies by email", "When someone comments on your answer, mentions you, or tries something you recommended, you get one email. You can switch it off any time under Email reminders."],
+    ["@mentions", "Type @ in a comment and pick a friend to call them in."],
+    ["I did it", "Save something to My list, try it, then post a short follow-up. It lands on the shelf as a purple \u201cTried it\u201d card and gives the person who recommended it the credit."],
+    ["Late answers", "Answers posted after yours appear under a \u201cPosted after you\u201d line, with the question shown again."],
+    ["A calmer Inbox", "Your Inbox covers the last 7 days, and Skip all clears it in one tap."]
   ],
-  invite: "Know someone who'd like this? You can each make up to 3 invite links, one for each friend. Open Invite a friend, make a link, and send it however you like. More people means more answers worth reading."
+  invite: "Give the gift of The Algorhythm: invite a friend or two this week. It is free and takes a few seconds. Open Invite a friend, make a link, and send it however you like. Every new person is another voice in every day's answers, and you will be friends with anyone you invite."
 };
 
 // ---------- small helpers ----------
@@ -336,6 +337,7 @@ function renderAnnounce(c, links) {
   const small = '<div style="height:6px;line-height:6px;">&nbsp;</div>';
   const btn = (href, label, st) => '<div style="padding-top:10px;"><a href="' + esc(href) + '" style="' + (st || S.btn) + '">' + label + "</a></div>";
 
+  parts.push('<div style="padding-top:12px;"><img src="' + esc(SITE + "/holiday-2026.gif") + '" width="572" alt="Happy Holidays from The Algorhythm" style="display:block;width:100%;max-width:572px;height:auto;border:0;"></div>');
   parts.push('<div style="' + S.lab + '">A word from our founder</div>');
   parts.push('<div style="' + S.letter + '"><p style="margin:0 0 10px;">' + esc(hello) + "</p>" +
     ANNOUNCE.note.map((t) => '<p style="margin:0 0 10px;">' + esc(t) + "</p>").join("") + '<p style="margin:0;">Joe</p></div>');
@@ -381,12 +383,25 @@ function renderAnnounce(c, links) {
   }
 
   parts.push('<div style="' + S.lab + '">Bring a friend</div><div style="' + S.note + '">' + esc(ANNOUNCE.invite) + "</div>");
-  parts.push(btn(links.invites, "Invite a friend &rarr;"));
+  parts.push(btn(links.invites, "Invite a friend &rarr;", S.go));
   text.push("BRING A FRIEND", ANNOUNCE.invite, "Invite a friend: " + links.invites, "");
 
-  const html = wrapEmail(parts, dateLabel, 'A one-time note from Joe. You will only get reminder emails if you turn them on.<br><a href="' + esc(links.manage) + '" style="color:#ffffff;">Email reminder settings</a>');
-  const plain = SITE_NAME + " - " + dateLabel + "\n\n" + text.join("\n").trim() + "\n\n--\nA one-time note from Joe. You will only get reminder emails if you turn them on.\nEmail reminder settings: " + links.manage + "\n";
-  return { subject: ANNOUNCE.subject, html, text: plain };
+  const html = wrapEmail(parts, dateLabel, 'A one-time note from Joe. Daily and weekly reminders are off unless you turn them on, and you can switch off reply emails in the same place.<br><a href="' + esc(links.manage) + '" style="color:#ffffff;">Email reminder settings</a>');
+  const plain = SITE_NAME + " - " + dateLabel + "\n\n" + text.join("\n").trim() + "\n\n--\nA one-time note from Joe. Daily and weekly reminders are off unless you turn them on, and you can switch off reply emails in the same place.\nEmail reminder settings: " + links.manage + "\n";
+  return { subject: ANNOUNCE.subject, html: christmas(html), text: plain };
+}
+
+// Bright red and green for the holiday email (swaps the usual colours in the finished HTML).
+const CHRISTMAS = [
+  ["#2b7f86", "#d4202c"], ["#000080", "#0f8a3c"], ["#c0c0c0", "#fdfbf3"], ["#fde98a", "#ffffff"], ["#c0392b", "#d4202c"],
+  ["#b9a24a", "#0f8a3c"], ["#c9b84a", "#0f8a3c"], ["#fffbe0", "#fff6f6"], ["#fff8dc", "#f4fbf4"], ["#888888", "#0f8a3c"],
+  ["#444444", "#0b6b2e"], ["#404040", "#0b6b2e"], ["#f5c518", "#d4202c"], ["#e8f6f7", "#ffffff"], ["color:#000000", "color:#ffffff"]
+];
+function christmas(html) {
+  let h = html;
+  for (const [from, to] of CHRISTMAS) h = h.split(from).join(to);
+  // plain gray buttons turn green; the main button above turns red
+  return h.split("background:#fdfbf3;border:2px solid #0b6b2e;border-top-color:#ffffff;border-left-color:#ffffff;color:#ffffff").join("background:#0f8a3c;border:2px solid #0b6b2e;border-top-color:#ffffff;border-left-color:#ffffff;color:#ffffff");
 }
 
 function buildAnnounce(userId, ctx) {
