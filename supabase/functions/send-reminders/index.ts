@@ -337,6 +337,7 @@ function renderAnnounce(c, links) {
   const small = '<div style="height:6px;line-height:6px;">&nbsp;</div>';
   const btn = (href, label, st) => '<div style="padding-top:10px;"><a href="' + esc(href) + '" style="' + (st || S.btn) + '">' + label + "</a></div>";
 
+  parts.push('<div style="padding-top:12px;"><img src="' + esc(SITE + "/holiday-2026.gif") + '" width="572" alt="Happy Holidays from The Algorhythm" style="display:block;width:100%;max-width:572px;height:auto;border:0;"></div>');
   parts.push('<div style="' + S.lab + '">A word from our founder</div>');
   parts.push('<div style="' + S.letter + '"><p style="margin:0 0 10px;">' + esc(hello) + "</p>" +
     ANNOUNCE.note.map((t) => '<p style="margin:0 0 10px;">' + esc(t) + "</p>").join("") + '<p style="margin:0;">Joe</p></div>');
